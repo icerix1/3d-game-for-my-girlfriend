@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import { GLTFLoader } from '../vendor/addons/loaders/GLTFLoader.js';
 
-// Brazos en primera persona. Cada mano tiene palma modelada, cuatro dedos de tres
-// falanges y un pulgar de dos, todos articulados, así cada postura cierra los dedos de verdad:
-// puño alrededor de la linterna, palmas abiertas hacia el fuego, mano que se estira a agarrar.
+// Brazos en primera persona. Las manos son un modelo con esqueleto (el genérico de WebXR, licencia MIT):
+// cada postura gira los huesos de los dedos, así se cierran de verdad alrededor de la linterna,
+// se abren hacia el fuego o se estiran para agarrar.
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -31,6 +32,20 @@ function loft(secs, n = 14, box = 0.75) {
   return g;
 }
 
+// Relieve fino de la piel (poros y pliegues chicos), repetido sobre toda la mano.
+function pores() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 128;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#808080'; g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 1400; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.25})`; g.fillRect(Math.random() * 128, Math.random() * 128, 1.5, 1.5); }
+  g.strokeStyle = 'rgba(0,0,0,0.18)'; g.lineWidth = 1;
+  for (let i = 0; i < 90; i++) { const x = Math.random() * 128, y = Math.random() * 128; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 8 + Math.random() * 10, y + (Math.random() - 0.5) * 6); g.stroke(); }
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(14, 14);
+  return t;
+}
+
 function fabric() {
   const cv = document.createElement('canvas');
   cv.width = cv.height = 64;
@@ -43,58 +58,84 @@ function fabric() {
   return t;
 }
 
+const FINGERS = ['index', 'middle', 'ring', 'pinky'];
+const loader = new GLTFLoader();
+
 // s = +1 mano izquierda (pulgar hacia +X), -1 derecha.
+// El antebrazo se arma acá; la mano es un modelo con esqueleto que se carga aparte.
 function buildArm(s, M) {
   const arm = new THREE.Group(), hand = new THREE.Group();
   arm.add(hand);
-  // antebrazo: muñeca descubierta, puño de la campera y manga
-  arm.add(new THREE.Mesh(loft([[0.005, 0.027, 0.019], [0.03, 0.026, 0.02], [0.07, 0.029, 0.024]], 12, 0.9), M.skin));
-  arm.add(new THREE.Mesh(loft([[0.05, 0.036, 0.031], [0.062, 0.039, 0.034], [0.075, 0.036, 0.032], [0.2, 0.043, 0.04], [0.42, 0.055, 0.052]], 12, 1), M.sleeve));
+  arm.add(new THREE.Mesh(loft([[0.004, 0.032, 0.026], [0.014, 0.037, 0.031], [0.03, 0.035, 0.03], [0.2, 0.043, 0.04], [0.42, 0.055, 0.052]], 12, 1), M.sleeve));
 
-  // palma: más ancha en los nudillos, con el bulto de la base del pulgar
-  hand.add(new THREE.Mesh(loft([[0.008, 0.026, 0.017], [-0.02, 0.035, 0.016], [-0.06, 0.042, 0.0145], [-0.092, 0.041, 0.0125], [-0.101, 0.035, 0.008]], 14, 0.72), M.skin));
-  const thenar = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8).scale(0.019, 0.014, 0.03), M.skin);
-  thenar.position.set(s * 0.024, -0.011, -0.034); thenar.rotation.y = -s * 0.35;
-  hand.add(thenar);
+  let rig = null;   // se completa cuando carga el modelo
+  loader.load(`assets/hands/${s > 0 ? 'left' : 'right'}.glb`, (gltf) => {
+    const root = gltf.scene;
+    root.updateMatrixWorld(true);
+    const bone = (n) => root.getObjectByName(n);
+    const wp = (n) => bone(n).getWorldPosition(new THREE.Vector3());
+    // El modelo trae los 25 huesos sueltos; se encadenan (muñeca > metacarpo > falanges) para que al
+    // girar un nudillo se mueva el resto del dedo. attach() conserva la posición de cada uno.
+    const chain = (names) => { bone('wrist').attach(bone(names[0])); for (let i = 1; i < names.length; i++) bone(names[i - 1]).attach(bone(names[i])); };
+    for (const f of FINGERS) chain(['metacarpal', 'phalanx-proximal', 'phalanx-intermediate', 'phalanx-distal', 'tip'].map((part) => `${f}-finger-${part}`));
+    chain(['thumb-metacarpal', 'thumb-phalanx-proximal', 'thumb-phalanx-distal', 'thumb-tip']);
+    root.updateMatrixWorld(true);
+    // Ejes de la mano en el espacio del modelo: hacia los dedos, hacia el pulgar, y hacia donde mira la palma.
+    const W = wp('wrist'), F = wp('middle-finger-phalanx-proximal').sub(W).normalize();
+    const Lat = wp('index-finger-phalanx-proximal').sub(wp('pinky-finger-phalanx-proximal'));
+    Lat.addScaledVector(F, -Lat.dot(F)).normalize();
+    const palm = new THREE.Vector3().crossVectors(F, Lat).multiplyScalar(s);
+    const center = wp('middle-finger-phalanx-proximal').addScaledVector(palm, 0.035).addScaledVector(F, -0.03);
 
-  const digit = (lens, r, withNail = true) => {
-    const joints = [];
-    let parent = new THREE.Group();
-    const root = parent;
-    lens.forEach((len, i) => {
-      const j = i ? new THREE.Group() : parent;
-      if (i) { j.position.z = -lens[i - 1]; parent.add(j); }
-      const rr = r * (1 - i * 0.11);
-      j.add(new THREE.Mesh(new THREE.CapsuleGeometry(rr, len, 3, 8).rotateX(Math.PI / 2).translate(0, 0, -len / 2), M.skin));
-      if (withNail && i === lens.length - 1) {
-        const nail = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 6).scale(rr * 0.78, rr * 0.3, len * 0.42), M.nail);
-        nail.position.set(0, rr * 0.82, -len * 0.62);
-        j.add(nail);
+    // Eje (en el espacio local del hueso) para girarlo hacia una dirección dada del modelo.
+    const local = (b, axisModel) => axisModel.clone().applyQuaternion(b.getWorldQuaternion(new THREE.Quaternion()).invert()).normalize();
+    const joint = (name, next, toward) => {
+      const b = bone(name), dir = wp(next).sub(wp(name)).normalize();
+      const t = toward || palm;
+      return { b, rest: b.quaternion.clone(), curl: local(b, new THREE.Vector3().crossVectors(dir, t).normalize()), splay: local(b, palm) };
+    };
+    const fingers = FINGERS.map((f, i) => ({
+      j: [joint(`${f}-finger-phalanx-proximal`, `${f}-finger-phalanx-intermediate`), joint(`${f}-finger-phalanx-intermediate`, `${f}-finger-phalanx-distal`),
+        joint(`${f}-finger-phalanx-distal`, `${f}-finger-tip`)],
+      splay: s * (0.1 - i * 0.075),
+    }));
+    const toC = (n) => center.clone().sub(wp(n)).normalize();
+    const thumb = [joint('thumb-metacarpal', 'thumb-phalanx-proximal', toC('thumb-metacarpal')), joint('thumb-phalanx-proximal', 'thumb-phalanx-distal', toC('thumb-phalanx-proximal')),
+      joint('thumb-phalanx-distal', 'thumb-tip', toC('thumb-phalanx-distal'))];
+
+    // Se acomoda el modelo al sistema de la mano: dedos hacia -Z, palma hacia -Y, muñeca en el origen.
+    const basis = new THREE.Matrix4().makeBasis(Lat.clone().multiplyScalar(s), palm.clone().negate(), F.clone().negate());
+    const holder = new THREE.Group();
+    holder.quaternion.setFromRotationMatrix(basis).invert();
+    holder.position.copy(W).applyQuaternion(holder.quaternion).negate();
+    holder.add(root);
+    hand.add(holder);
+    root.traverse((o) => {
+      if (!o.isSkinnedMesh) return;
+      // Yemas y nudillos algo más rojizos, según el hueso que mueve cada vértice.
+      const g = o.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, names = o.skeleton.bones.map((bn) => bn.name);
+      const col = new Float32Array(si.count * 3);
+      for (let i = 0; i < si.count; i++) {
+        let tip = 0;
+        for (let k = 0; k < 4; k++) { const n = names[si.getComponent(i, k)] || ''; if (n.includes('distal') || n.includes('tip')) tip += sw.getComponent(i, k); }
+        col[i * 3] = 1 + tip * 0.06; col[i * 3 + 1] = 1 - tip * 0.1; col[i * 3 + 2] = 1 - tip * 0.1;
       }
-      joints.push(j); parent = j;
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      o.material = M.hand; o.frustumCulled = false; o.castShadow = false;
     });
-    return { root, joints };
-  };
-  // índice, medio, anular, meñique
-  const spec = [[0.03, -0.094, 0.074, 0.0092], [0.0098, -0.098, 0.082, 0.0095], [-0.0108, -0.095, 0.076, 0.009], [-0.03, -0.087, 0.06, 0.008]];
-  const fingers = spec.map(([x, z, L, r], i) => {
-    const d = digit([L * 0.46, L * 0.3, L * 0.24], r);
-    d.root.position.set(s * x, 0.001, z); d.splay = s * (0.13 - i * 0.09);
-    hand.add(d.root);
-    return d;
+    rig = { fingers, thumb };
   });
-  const thumb = digit([0.036, 0.03], 0.0108);
-  thumb.root.position.set(s * 0.034, -0.006, -0.03);
-  hand.add(thumb.root);
 
-  // curl: [nudillo, medio, punta] en radianes; thumbPose: [abrir hacia el costado, girar hacia la palma, flexión]
+  const q = new THREE.Quaternion();
+  const turn = (jt, curl, splay = 0) => {
+    jt.b.quaternion.copy(jt.rest).multiply(q.setFromAxisAngle(jt.curl, curl));
+    if (splay) jt.b.quaternion.multiply(q.setFromAxisAngle(jt.splay, splay));
+  };
+  // curl: [nudillo, medio, punta] en radianes; tp (pulgar): [abrir, cruzar hacia la palma, flexión]
   const setPose = (curl, spread, tp) => {
-    for (const f of fingers) {
-      f.root.rotation.set(-curl[0], f.splay * spread, 0);
-      f.joints[1].rotation.x = -curl[1]; f.joints[2].rotation.x = -curl[2];
-    }
-    thumb.root.rotation.set(-tp[1], -s * tp[0], -s * tp[1] * 0.8, 'YZX');
-    thumb.joints[1].rotation.x = -tp[2];
+    if (!rig) return;
+    for (const f of rig.fingers) { turn(f.j[0], curl[0], f.splay * spread); turn(f.j[1], curl[1]); turn(f.j[2], curl[2]); }
+    turn(rig.thumb[0], tp[1] * 0.45, -s * tp[0] * 0.35); turn(rig.thumb[1], tp[1] * 0.4 + tp[2] * 0.35); turn(rig.thumb[2], tp[2]);
   };
   return { arm, hand, setPose };
 }
@@ -102,9 +143,8 @@ function buildArm(s, M) {
 export function createHands(camera, Q) {
   const std = Q.post;   // en calidad media y alta la piel tiene algo de brillo
   const M = {
-    skin: std ? new THREE.MeshStandardMaterial({ color: 0xb98a6d, roughness: 0.72, metalness: 0, emissive: 0x120b08, side: THREE.DoubleSide })
-      : new THREE.MeshLambertMaterial({ color: 0xb98a6d, emissive: 0x120b08, side: THREE.DoubleSide }),
-    nail: new THREE.MeshLambertMaterial({ color: 0xd4ab9c, emissive: 0x120b08 }),
+    hand: std ? new THREE.MeshStandardMaterial({ color: 0xb98a6d, roughness: 0.66, metalness: 0, emissive: 0x120b08, vertexColors: true, bumpMap: pores(), bumpScale: 0.6 })
+      : new THREE.MeshLambertMaterial({ color: 0xb98a6d, emissive: 0x120b08, vertexColors: true }),
     sleeve: new THREE.MeshLambertMaterial({ map: fabric(), color: 0xb9bfae, emissive: 0x070806, side: THREE.DoubleSide }),
   };
   const R = buildArm(-1, M), L = buildArm(1, M);
@@ -131,10 +171,11 @@ export function createHands(camera, Q) {
     hide: { p: V(0.3, -0.75, -0.25), q: euler(0.9, 0, 0), curl: [0.5, 0.6, 0.4], spread: 0.3, thumb: [0.5, 0.2, 0.3] },
     torch: { p: V(0.2, -0.185, -0.4), q: grip, curl: [1.25, 1.5, 0.85], spread: 0, thumb: [0.15, 0.95, 0.75] },
     warm: { p: V(0.17, -0.31, -0.45), q: euler(0.98, 0, -0.22), curl: [0.12, 0.22, 0.16], spread: 1, thumb: [0.75, 0.1, 0.15] },
+    fist: { p: V(0.17, -0.31, -0.45), q: euler(0.98, 0, -0.22), curl: [1.25, 1.5, 0.85], spread: 0, thumb: [0.15, 0.95, 0.75] },
     reach: { p: V(0.13, -0.3, -0.52), q: euler(0.2, 0.15, -0.25), curl: [0.45, 0.5, 0.35], spread: 0.7, thumb: [0.7, 0.25, 0.3] },
   };
   const mirror = (pose) => ({ ...pose, p: V(-pose.p.x, pose.p.y, pose.p.z), q: new THREE.Quaternion(pose.q.x, -pose.q.y, -pose.q.z, pose.q.w) });
-  const LP = { hide: mirror(POSE.hide), warm: mirror(POSE.warm), reach: mirror(POSE.reach) };
+  const LP = { hide: mirror(POSE.hide), warm: mirror(POSE.warm), reach: mirror(POSE.reach), fist: mirror(POSE.fist) };
 
   const state = (pose) => ({ p: pose.p.clone(), q: pose.q.clone(), curl: [...pose.curl], spread: pose.spread, thumb: [...pose.thumb] });
   const cur = { r: state(POSE.hide), l: state(LP.hide) };

@@ -4,3 +4,7 @@ forest_ground_04, forrest_ground_01, forest_leaves_03, pine_bark, mossy_rock. Re
 atlas.webp y atlas_s.webp: armados con recortes de escaneos de ambientCG
 (https://ambientcg.com), licencia CC0: Foliage001, Foliage006, Foliage008,
 LeafSet005, LeafSet016, LeafSet019, LeafSet026, PineNeedles001.
+
+hands/left.glb y hands/right.glb: modelos de mano genéricos de
+@webxr-input-profiles/assets (https://github.com/immersive-web/webxr-input-profiles),
+licencia MIT (ver hands/LICENSE.md).
