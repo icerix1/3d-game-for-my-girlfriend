@@ -38,10 +38,18 @@
         <li class="mob">Mitad izquierda: moverse · Mitad derecha: mirar · Botones: acciones</li>
       </ul>
       <p class="hint">🎧 Jugalo con auriculares.</p>
+      <p class="hint"><label>Gráficos:
+        <select id="quality">
+          <option value="auto">Automático</option>
+          <option value="baja">Bajos</option>
+          <option value="media">Medios</option>
+          <option value="alta">Altos</option>
+        </select></label></p>
       <button id="start">Empezar</button>
     </div>
   </div>
 
+  <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
   <script type="module" src="src/main.js"></script>
 </body>
 </html>

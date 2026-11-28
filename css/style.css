@@ -56,3 +56,4 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color:
 .panel button:hover { background: rgba(255,255,255,.1); }
 .mob { display: none; }
 @media (pointer: coarse) { .pc { display: none; } .mob { display: list-item; } #actions kbd { display: none; } }
+.panel select { font: inherit; color: #e4e8e2; background: #101513; border: 1px solid rgba(255,255,255,.3); border-radius: 4px; padding: 4px 8px; margin-left: 6px; }

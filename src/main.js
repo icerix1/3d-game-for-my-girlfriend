@@ -1,7 +1,10 @@
-import * as THREE from '../vendor/three.module.js';
+import * as THREE from 'three';
 import { createWorld, heightAt, waterDepth, lerp, WORLD } from './world.js';
 import { GameAudio } from './audio.js';
 import { Mind } from './mind.js';
+import { pickQuality, saveQuality } from './quality.js';
+import { loadTextures } from './textures.js';
+import { createFireFX, createPost } from './fx.js';
 
 const HOUR = 25;            // segundos reales por hora de juego (un día = 10 min)
 const EYE = 1.65;
@@ -11,11 +14,19 @@ const isTouch = matchMedia('(pointer: coarse)').matches;
 const clamp = (v, a = 0, b = 100) => Math.min(b, Math.max(a, v));
 
 // ---------- Render ----------
+const Q = pickQuality(isTouch);
 const canvas = $('game');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isTouch, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch ? 1.5 : 2));
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !Q.post && !isTouch, powerPreference: 'high-performance' });
+let pixelRatio = Math.min(devicePixelRatio, Q.maxPR);
+const fixedPR = params.has('pr');
+if (fixedPR) pixelRatio = +params.get('pr');
+renderer.setPixelRatio(pixelRatio);
+renderer.toneMapping = Q.post ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.shadowMap.enabled = Q.shadow > 0;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 230);
+const camera = new THREE.PerspectiveCamera(72, 1, 0.1, Q.far);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 const torch = new THREE.SpotLight(0xfff0d0, 0, 45, 0.5, 0.7, 1.4);
@@ -23,19 +34,41 @@ torch.position.set(0.25, -0.2, 0);
 torch.target.position.set(0, 0, -1);
 camera.add(torch, torch.target);
 
+const tex = loadTextures(Math.min(Q.aniso, renderer.capabilities.getMaxAnisotropy()));
+const world = createWorld(scene, tex, Q);
+const fireFX = createFireFX(scene, tex.dot, Q.particles);
+const post = Q.post ? createPost(renderer, scene, camera, Q) : null;
+if (post) { post.uniforms.uExposure.value = 1.15; $('vignette').hidden = true; }
+
 function resize() {
+  renderer.setPixelRatio(pixelRatio);
   renderer.setSize(innerWidth, innerHeight, false);
+  if (post) { post.composer.setPixelRatio(pixelRatio); post.composer.setSize(innerWidth, innerHeight); }
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  fireFX.setScale((innerHeight * pixelRatio) / (2 * Math.tan((camera.fov * Math.PI) / 360)));
 }
 addEventListener('resize', resize);
 resize();
 
+// La resolución baja sola si no se llega a los fps, y vuelve a subir si sobra.
+let fpsT = 0, fpsN = 0;
+function adaptResolution(dt) {
+  if (fixedPR) return;
+  fpsT += dt; fpsN++;
+  if (fpsT < 1.5) return;
+  const fps = fpsN / fpsT, max = Math.min(devicePixelRatio, Q.maxPR);
+  fpsT = 0; fpsN = 0;
+  let next = pixelRatio;
+  if (fps < 42) next = Math.max(Q.minPR, pixelRatio * (fps < 28 ? 0.8 : 0.9));
+  else if (fps > 57) next = Math.min(max, pixelRatio * 1.07);
+  if (Math.abs(next - pixelRatio) > 0.02) { pixelRatio = next; resize(); }
+}
+
 // ---------- Estado ----------
-const world = createWorld(scene);
 const audio = new GameAudio();
 const game = {
-  world, audio,
+  world, audio, Q, renderer,
   player: { pos: new THREE.Vector3(0, 0, 0), yaw: -2.2, pitch: 0 },
   stats: { health: 100, hunger: 70, thirst: 60, energy: 80, warmth: 60, sanity: 85 },
   time: 16.5, dayN: 1, alive: 0,
@@ -278,7 +311,7 @@ function update(dt) {
   // Linterna
   if (game.flicker > 0) game.flicker -= dt;
   const flick = game.flicker > 0 ? (Math.random() > 0.55 ? 1 : 0.05) : 1;
-  torch.intensity = game.lightOn ? 60 * flick : 0;
+  torch.intensity = game.lightOn ? 90 * flick : 0;
 
   // Supervivencia
   const lit = world.litFire(player.pos);
@@ -324,10 +357,9 @@ function update(dt) {
 
   mind.update(dt);
   camera.getWorldDirection(fwd3);
-  audio.update(dt, {
-    pos: player.pos, fwd: fwd3, day: world.day, sanity: stats.sanity,
-    fire: lit && !lit.fire.fake ? { x: lit.fire.x, y: lit.fire.y, z: lit.fire.z, k: Math.min(1, lit.fire.fuel / 40) } : null,
-  });
+  audio.update(dt, { pos: player.pos, fwd: fwd3, day: world.day, sanity: stats.sanity, fire: world.env.fire });
+  fireFX.update(dt, world.env.fire);
+  if (post) { post.uniforms.uTime.value = tSec; post.uniforms.uMad.value = Math.max(0, 1 - stats.sanity / 55); }
   hud(dt);
 }
 const fwd3 = new THREE.Vector3();
@@ -382,6 +414,10 @@ function setPaused(p) {
   } else if (audio.ctx) audio.ctx.resume();
 }
 
+const qSel = $('quality');
+qSel.value = Q.chosen;
+qSel.onchange = () => { saveQuality(qSel.value); location.reload(); };
+
 $('start').onclick = () => {
   audio.start();
   if (!game.running) {
@@ -398,10 +434,10 @@ $('start').onclick = () => {
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const raw = (now - last) / 1000, dt = Math.min(0.05, raw);
   last = now;
-  if (game.running && !game.paused && !game.sleeping) update(dt);
-  renderer.render(scene, camera);
+  if (game.running && !game.paused && !game.sleeping) { update(dt); if (raw < 0.5) adaptResolution(raw); }
+  if (post) post.composer.render(); else renderer.render(scene, camera);
 }
 // Primer cuadro detrás del menú.
 player.pos.y = heightAt(0, 0) + EYE;
