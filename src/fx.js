@@ -283,8 +283,8 @@ const FinalShader = {
       #endif
       col = aces(col * uExposure);
       float l = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(vec3(l), col, 1.08 - uMad * 0.6);
-      col = mix(col, col * col * (3.0 - 2.0 * col), 0.35);          // algo más de contraste
+      col = mix(vec3(l), col, 0.93 - uMad * 0.55);
+      col = mix(col, col * col * (3.0 - 2.0 * col), 0.22);          // algo más de contraste
       col *= mix(vec3(0.93, 1.0, 1.04), vec3(1.05, 1.0, 0.94), l);  // sombras frías, luces cálidas
       col = mix(col, col * vec3(0.9, 1.05, 0.7), uSick * 0.5);
       col *= 1.0 - r2 * (0.85 + uMad * 1.9);

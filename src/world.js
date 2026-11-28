@@ -32,7 +32,7 @@ export function createWorld(scene, tex, Q) {
     broad: [['oak', 0.62], ['birch', 0.24], ['spruce', 0.05], ['scots', 0.03], ['dead', 0.06]],
     birch: [['birch', 0.72], ['oak', 0.16], ['spruce', 0.06], ['dead', 0.06]],
   };
-  const TINT = { spruce: [0.74, 0.88, 0.82], scots: [0.84, 0.94, 0.78], oak: [0.92, 0.98, 0.68], birch: [1.12, 1.18, 0.7], dead: [1, 1, 1] };
+  const TINT = { spruce: [0.72, 0.8, 0.76], scots: [0.84, 0.88, 0.78], oak: [0.94, 0.94, 0.8], birch: [1.08, 1.06, 0.84], dead: [1, 1, 1] };
   const placements = [];
   let tries = 0;
   while (placements.length < 2500 && tries++ < 40000) {
@@ -102,7 +102,7 @@ export function createWorld(scene, tex, Q) {
       `vec4 d1 = texture2D(map, vMapUv); vec4 d2 = texture2D(uMap2, vMapUv * 0.61); vec4 d3 = texture2D(uMap3, vMapUv * 0.83);
        float gm = smoothstep(0.38, 0.62, vMix.x + (d1.g - 0.3) * 0.5);
        float lm = smoothstep(0.36, 0.6, vMix.y + (d2.r - 0.35) * 0.5);
-       vec4 gc = mix(d1 * vec4(0.82, 0.78, 0.72, 1.0), d2 * vec4(0.44, 0.62, 0.3, 1.0), gm);
+       vec4 gc = mix(d1 * vec4(0.82, 0.78, 0.72, 1.0), d2 * vec4(0.5, 0.54, 0.38, 1.0), gm);
        diffuseColor *= mix(gc, d3 * vec4(1.15, 1.05, 0.9, 1.0), lm * (1.0 - gm * 0.55));
        diffuseColor.rgb *= 1.0 - 0.4 * uWet;`);
   };
@@ -196,8 +196,8 @@ export function createWorld(scene, tex, Q) {
     const g = 0.18 + vnoise(x * 0.045 + 3, z * 0.045 + 8) * 0.8 + (1 - density(x, z)) * 0.35;
     return g > 0.36 || h > 0.5 ? y : null;
   };
-  const grass = new Scatter(scene, grassGeometry(ATLAS.grass, Q.treeRows > 2 ? 3 : 2), leafMaterial(tex, 0xd2d8b8, 'grass', Q.grassR), Q.grass, Q.grassR, meadow, 11, 0.45, 1.25, true);
-  const carpet = new Scatter(scene, carpetGeometry(), leafMaterial(tex, 0xc4cca8, 'grass', Q.carpetR), Q.carpet, Q.carpetR, forestFloor, 71, 0.7, 1.5, true);
+  const grass = new Scatter(scene, grassGeometry(ATLAS.grass, Q.treeRows > 2 ? 3 : 2), leafMaterial(tex, 0xd6d4c0, 'grass', Q.grassR), Q.grass, Q.grassR, meadow, 11, 0.45, 1.25, true);
+  const carpet = new Scatter(scene, carpetGeometry(), leafMaterial(tex, 0xc8c6b2, 'grass', Q.carpetR), Q.carpet, Q.carpetR, forestFloor, 71, 0.7, 1.5, true);
   const fernR = Q.grassR * 1.5;
   const ferns = new Scatter(scene, rosetteGeometry(ATLAS.fern, 7, 0.42, 0.2, 0.12, 0.22, Q.treeRows), leafMaterial(tex, 0x8f9c80, 'grass', fernR),
     Q.ferns, fernR, cover(0.2, true), 23, 0.7, 1.5);
@@ -370,10 +370,10 @@ export function createWorld(scene, tex, Q) {
 
   const col = (h) => new THREE.Color(h);
   const C = {
-    horD: col(0x9db3bd), horN: col(0x04070c), horDusk: col(0xd08a5a),
-    zenD: col(0x3f6fa3), zenN: col(0x010308), zenDusk: col(0x2c3552),
-    hemiD: col(0xbfd8cc), hemiN: col(0x22335e), gndD: col(0x33402a), gndN: col(0x07090a),
-    sunHi: col(0xfff1dc), sunLo: col(0xff9a55), moon: col(0x9db4ff), grey: col(0x7b858b), flash: col(0xdfe8ff),
+    horD: col(0xb3bcbd), horN: col(0x04070c), horDusk: col(0xc08a66),
+    zenD: col(0x6f8aa6), zenN: col(0x010308), zenDusk: col(0x3a4258),
+    hemiD: col(0xc9d0cf), hemiN: col(0x22335e), gndD: col(0x3a3a2e), gndN: col(0x07090a),
+    sunHi: col(0xfff3e2), sunLo: col(0xf2a570), moon: col(0x9db4ff), grey: col(0x7b858b), flash: col(0xdfe8ff),
   };
   const env = { horizon: new THREE.Color(), zenith: new THREE.Color(), lightDir: new THREE.Vector3(), lightCol: new THREE.Color(), lightPow: 0, fogRange: 100, fire: null };
   const sunDir = new THREE.Vector3(), snap = new THREE.Vector3(), tmpC = new THREE.Color();
@@ -512,7 +512,7 @@ export function createWorld(scene, tex, Q) {
       sun.target.position.copy(snap);
       sun.position.copy(snap).addScaledVector(env.lightDir, 110);
 
-      hemi.intensity = lerp(0.13, 1.0, day) * (1 - wx.cloud * 0.35) + wx.flash * 1.5;
+      hemi.intensity = lerp(0.13, 1.2, day) * (1 - wx.cloud * 0.35) + wx.flash * 1.5;
       hemi.color.lerpColors(C.hemiN, C.hemiD, day);
       hemi.groundColor.lerpColors(C.gndN, C.gndD, day);
       tmpC.copy(C.grey).multiplyScalar(lerp(0.035, 1, day));

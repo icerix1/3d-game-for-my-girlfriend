@@ -17,7 +17,7 @@ export function foliage(mat, wind = null, fadeR = 0) {
     sh.fragmentShader = 'uniform vec3 uSunV;\nuniform vec3 uSunC;\n' + sh.fragmentShader
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n#ifdef DOUBLE_SIDED\n normal *= faceDirection;\n#endif')
       .replace('#include <aomap_fragment>', `float back = pow(max(dot(normalize(-vViewPosition), uSunV), 0.0), 3.0);
-        reflectedLight.indirectDiffuse += diffuseColor.rgb * uSunC * back * 0.55;
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * uSunC * back * 0.3;
         #include <aomap_fragment>`);
     if (!wind) return;
     const body = wind === 'tree'
@@ -342,7 +342,7 @@ export class Scatter {
       this.mesh.setMatrixAt(i, d.matrix);
       if (this.tint) {   // cada mata con un verde algo distinto: más seca, más oscura, más amarilla
         const h2 = (h * 7.31) % 1, h3 = (h * 3.77) % 1;
-        this.mesh.setColorAt(i, this.c.setRGB(0.72 + h2 * 0.5, 0.78 + h3 * 0.34, 0.5 + h2 * 0.3));
+        this.mesh.setColorAt(i, this.c.setRGB(0.78 + h2 * 0.4, 0.78 + h3 * 0.3, 0.62 + h2 * 0.28));
       }
       dirty = true;
     }
