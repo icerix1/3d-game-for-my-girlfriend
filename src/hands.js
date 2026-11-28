@@ -150,9 +150,10 @@ function buildArm(s, M) {
     if (splay) jt.b.quaternion.multiply(q.setFromAxisAngle(jt.splay, splay));
   };
   // curl: [nudillo, medio, punta] en radianes; tp (pulgar): [abrir, cruzar hacia la palma, flexión]
-  const setPose = (curl, spread, tp) => {
+  // per: cuánto cierra cada dedo respecto de `curl` (índice, medio, anular, meñique)
+  const setPose = (curl, spread, tp, per) => {
     if (!rig) return;
-    for (const f of rig.fingers) { turn(f.j[0], curl[0], f.splay * spread); turn(f.j[1], curl[1]); turn(f.j[2], curl[2]); }
+    rig.fingers.forEach((f, i) => { const m = per ? per[i] : 1; turn(f.j[0], curl[0] * m, f.splay * spread); turn(f.j[1], curl[1] * m); turn(f.j[2], curl[2] * m); });
     turn(rig.thumb[0], tp[1] * 0.45, -s * tp[0] * 0.35); turn(rig.thumb[1], tp[1] * 0.4 + tp[2] * 0.35); turn(rig.thumb[2], tp[2]);
   };
   // Hueco que forman los dedos al cerrarse (en el espacio de la mano): centro, eje de índice a meñique,
@@ -182,6 +183,31 @@ function buildArm(s, M) {
     }
     return best;
   };
+  // Cada dedo se cierra por separado hasta tocar un cilindro (centro, eje, radio): así ninguno queda
+  // flotando ni lo atraviesa. Devuelve el multiplicador de cada dedo.
+  const wrapFingers = (curl, thumbPose, center, axis, r) => {
+    const P = new THREE.Vector3(), d = new THREE.Vector3(), per = [1, 1, 1, 1];
+    rig.fingers.forEach((f, i) => {
+      for (let m = 1.45; m >= 0.5; m -= 0.025) {
+        per[i] = m; setPose(curl, 0, thumbPose, per); arm.updateWorldMatrix(true, true);
+        let min = 1;
+        for (const b of [f.j[1].b, f.j[2].b, f.j[2].b.children[0]]) { d.copy(hand.worldToLocal(b.getWorldPosition(P))).sub(center); d.addScaledVector(axis, -d.dot(axis)); min = Math.min(min, d.length()); }
+        if (min >= r + 0.0078) break;
+      }
+    });
+    return per;
+  };
+  // Busca la postura del pulgar que deja la yema lo más cerca posible de un punto (por ejemplo, un botón).
+  const fitThumb = (curl, per, target) => {
+    const P = new THREE.Vector3(), tip = rig.thumb[2].b.children[0];
+    let best = null;
+    for (let a = 0; a <= 1.001; a += 0.2) for (let b = 0; b <= 1.401; b += 0.175) for (let c = 0; c <= 1.001; c += 0.2) {
+      setPose(curl, 0, [a, b, c], per); arm.updateWorldMatrix(true, true);
+      const dist = hand.worldToLocal(tip.getWorldPosition(P)).distanceTo(target);
+      if (!best || dist < best.dist) best = { dist, thumb: [a, b, c] };
+    }
+    return best;
+  };
   // Para sostener un cilindro de radio r apoyado en la palma: dónde va, y cuánto se pueden cerrar los
   // dedos sin atravesarlo (se mide la distancia real de cada falange al eje del objeto).
   const palmGrip = (r, thumbPose) => {
@@ -206,7 +232,7 @@ function buildArm(s, M) {
     }
     return { curl, center, axis, palm: new THREE.Vector3(K.x, K.y - 0.02, K.z * 0.62) };
   };
-  const api = { arm, hand, setPose, gripCavity, fitGrip, palmGrip, onReady: null, ready: () => !!rig };
+  const api = { arm, hand, setPose, gripCavity, fitGrip, palmGrip, wrapFingers, fitThumb, onReady: null, ready: () => !!rig };
   return api;
 }
 
@@ -227,6 +253,8 @@ export function createHands(camera, Q, tex, ATLAS) {
   const cyl = (r0, r1, len, x, mat = metal) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, len, 14).rotateZ(-Math.PI / 2), mat); m.position.x = x; return m; };
   torch.add(cyl(0.0165, 0.0165, 0.13, 0.02), cyl(0.027, 0.018, 0.04, 0.105), cyl(0.027, 0.027, 0.012, 0.131), cyl(0.0185, 0.0185, 0.012, -0.05));
   for (let i = 0; i < 4; i++) torch.add(cyl(0.0175, 0.0175, 0.004, -0.02 + i * 0.012));   // estrías del mango
+  const button = cyl(0.009, 0.009, 0.008, -0.06, lam({ color: 0x5a2c24 }));
+  torch.add(button, cyl(0.0285, 0.0285, 0.004, 0.118), cyl(0.0195, 0.0195, 0.006, 0.07));
   const lens = new THREE.Mesh(new THREE.CircleGeometry(0.023, 14).rotateY(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xfff4d0, fog: false }));
   lens.position.x = 0.1375;
   torch.add(lens);
@@ -241,6 +269,11 @@ export function createHands(camera, Q, tex, ATLAS) {
   const flame = drop(0.034, 0.085, 0xff7a1c, 0.85), core = drop(0.02, 0.055, 0xffd070, 0.9);
   flame.position.x = -0.37; core.position.x = -0.37;
   brand.add(flame, core); brand.visible = false;
+  // Lanza para pescar: la punta sale por el lado del meñique, hacia abajo y adelante.
+  const spear = new THREE.Group();
+  spear.add(cyl(0.012, 0.014, 1.06, 0.36, lam({ map: tex.bark.map, color: 0xd8c0a0 })), (() => { const m = new THREE.Mesh(new THREE.ConeGeometry(0.014, 0.12, 6).rotateZ(-Math.PI / 2), lam({ color: 0xe6dcc0 })); m.position.x = 0.885; return m; })());
+  spear.visible = false;
+  R.hand.add(spear);
   R.hand.add(brand);
 
   // Lo que puede llevar la mano izquierda. Cada cosa indica el grosor por donde se agarra.
@@ -263,8 +296,8 @@ export function createHands(camera, Q, tex, ATLAS) {
     tinder: { kind: 'stem', r: 0.009, mesh: stem(ATLAS.dry, 0.2, 0.2, false) },
     herb: { kind: 'stem', r: 0.007, mesh: stem(ATLAS.herb, 0.2, 0.22, false) },
     stone: { kind: 'cup', mesh: group((() => { const m = new THREE.Mesh(new THREE.DodecahedronGeometry(0.024, 0), lam({ map: tex.rock.map })); m.scale.y = 0.7; return m; })()) },
-    fish: { kind: 'grip', r: 0.019, mesh: group((() => { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 7).scale(0.1, 0.022, 0.034), lam({ color: 0x7c8a8c })); m.position.x = 0.03; return m; })(),
-      (() => { const m = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.045, 4).rotateZ(Math.PI / 2).scale(1, 0.3, 1), lam({ color: 0x66747a })); m.position.x = 0.145; return m; })()) },
+    fish: { kind: 'grip', r: 0.019, mesh: group((() => { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 7).scale(0.085, 0.02, 0.03), lam({ color: 0x6f7a78 })); m.position.x = 0.03; return m; })(),
+      (() => { const m = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.045, 4).rotateZ(Math.PI / 2).scale(1, 0.3, 1), lam({ color: 0x66747a })); m.position.x = 0.125; return m; })()) },
     berry: { kind: 'cup', mesh: group(...[0, 1, 2, 3].map((i) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.0095, 8, 6), lam({ color: 0xa8182c })); m.position.set((i % 2) * 0.019 - 0.009, 0, (i >> 1) * 0.018 - 0.009); return m; })) },
     mushroom: { kind: 'cup', mesh: group(new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.008, 0.04, 6).rotateZ(1.2), lam({ color: 0xd8cdb4 })),
       (() => { const c = new THREE.Mesh(new THREE.SphereGeometry(0.022, 9, 5, 0, 6.29, 0, 1.5).scale(1, 0.6, 1).rotateZ(1.2), lam({ color: 0x8a5a32 })); c.position.set(-0.02, 0.008, 0); return c; })()) },
@@ -280,8 +313,10 @@ export function createHands(camera, Q, tex, ATLAS) {
   const POSE = {
     hide: { p: V(0.3, -0.75, -0.25), q: euler(0.9, 0, 0), curl: [0.5, 0.6, 0.4], spread: 0.3, thumb: [0.5, 0.2, 0.3] },
     // Puño con algo atravesado: antebrazo que sube desde abajo, palma hacia adentro.
-    torch: { p: V(0.2, -0.185, -0.4), q: frame(V(-0.3, 0.22, -1), V(0.5, -0.86, -0.02)), curl: FIST, spread: 0, thumb: THUMB },
-    brand: { p: V(0.23, -0.22, -0.45), q: frame(V(0.12, -1, 0.2), V(0.3, -0.45, 0.85)), curl: FIST, spread: 0, thumb: THUMB },
+    // Agarre alto, con el pulgar sobre el botón de la cola: el antebrazo sube desde abajo a la derecha.
+    torch: { p: V(0.19, -0.19, -0.42), q: frame(V(-0.45, 0.3, -1), V(0.42, -0.86, 0.28)), curl: FIST, spread: 0, thumb: THUMB, wrist: -0.12 },
+    spear: { p: V(0.22, -0.12, -0.42), q: frame(V(-0.3, -0.45, -0.86), V(0.5, -0.45, 0.7)), curl: FIST, spread: 0, thumb: THUMB },
+    brand: { p: V(0.24, -0.3, -0.5), q: frame(V(0.05, -1, -0.12), V(0.35, -0.25, 0.9)), curl: FIST, spread: 0, thumb: THUMB },
     hold: { p: V(0.19, -0.2, -0.4), q: frame(V(-0.45, 0.3, -1), V(0.45, -0.88, 0.05)), curl: FIST, spread: 0, thumb: THUMB },
     mouth: { p: V(0.07, -0.17, -0.27), q: frame(V(-0.85, 0.35, -0.3), V(0.25, -0.8, 0.55)), curl: FIST, spread: 0, thumb: THUMB },
     over: { p: V(0.1, -0.33, -0.5), q: frame(V(-0.3, 0.1, -1), V(0.5, -0.5, 0.7)), curl: FIST, spread: 0, thumb: THUMB },   // sobre el fuego
@@ -309,9 +344,16 @@ export function createHands(camera, Q, tex, ATLAS) {
     const fit = R.fitGrip(0.0165, THUMB);
     POSE.torch.curl = fit.curl; POSE.fist.curl = fit.curl;
     seat(torch, fit, -1);
-    torch.position.addScaledVector(fit.axis, -0.02);
+    torch.position.addScaledVector(fit.axis, 0.004);
+    // cada dedo envuelve el mango por separado, y el pulgar busca el botón de la cola
+    const per = R.wrapFingers(fit.curl, THUMB, torch.position, fit.axis, 0.0165);
+    const tail = torch.position.clone().addScaledVector(fit.axis, -0.068);
+    const th = R.fitThumb(fit.curl, per, tail.clone().addScaledVector(fit.axis, -0.008));
+    POSE.torch.per = per; POSE.torch.thumb = th.thumb; POSE.fist.per = per;
     const bf = R.fitGrip(0.0135, THUMB);
-    POSE.brand.curl = bf.curl; seat(brand, bf, -1);
+    POSE.brand.curl = bf.curl; seat(brand, bf, -1); POSE.brand.per = R.wrapFingers(bf.curl, THUMB, brand.position, bf.axis, 0.0135);
+    const sf = R.fitGrip(0.014, THUMB);
+    POSE.spear.curl = sf.curl; seat(spear, sf, -1); POSE.spear.per = R.wrapFingers(sf.curl, THUMB, spear.position, sf.axis, 0.014);
   };
   L.onReady = () => {
     for (const k in PROPS) {
@@ -332,14 +374,17 @@ export function createHands(camera, Q, tex, ATLAS) {
     }
   };
 
-  const state = (pose) => ({ p: pose.p.clone(), q: pose.q.clone(), curl: [...pose.curl], spread: pose.spread, thumb: [...pose.thumb], wrist: pose.wrist || 0 });
+  const ONES = [1, 1, 1, 1];
+  const state = (pose) => ({ p: pose.p.clone(), q: pose.q.clone(), curl: [...pose.curl], spread: pose.spread, thumb: [...pose.thumb], wrist: pose.wrist || 0, per: [...(pose.per || ONES)] });
   const cur = { r: state(POSE.hide), l: state(LP.hide) };
-  const copyState = (a, b) => { a.p.copy(b.p); a.q.copy(b.q); a.spread = b.spread; a.wrist = b.wrist; for (let i = 0; i < 3; i++) { a.curl[i] = b.curl[i]; a.thumb[i] = b.thumb[i]; } };
+  const copyState = (a, b) => { a.p.copy(b.p); a.q.copy(b.q); a.spread = b.spread; a.wrist = b.wrist; for (let i = 0; i < 3; i++) { a.curl[i] = b.curl[i]; a.thumb[i] = b.thumb[i]; } for (let i = 0; i < 4; i++) a.per[i] = b.per[i]; };
   // Mezcla entre dos estados (e de 0 a 1). `fit` reemplaza los dedos por los del agarre de un objeto.
   const blend = (c, a, t, e, fit) => {
     c.p.lerpVectors(a.p, t.p, e); c.q.slerpQuaternions(a.q, t.q, e);
     const tc = fit ? fit.curl : t.curl, tt = fit ? fit.thumb : t.thumb;
     for (let i = 0; i < 3; i++) { c.curl[i] = a.curl[i] + (tc[i] - a.curl[i]) * e; c.thumb[i] = a.thumb[i] + (tt[i] - a.thumb[i]) * e; }
+    const tp = (fit && fit.per) || t.per || ONES;
+    for (let i = 0; i < 4; i++) c.per[i] = a.per[i] + (tp[i] - a.per[i]) * e;
     c.spread = a.spread + (t.spread - a.spread) * e; c.wrist = a.wrist + ((t.wrist || 0) - a.wrist) * e;
   };
   const ease = (c, t, k) => blend(c, c, t, k);
@@ -370,14 +415,22 @@ export function createHands(camera, Q, tex, ATLAS) {
   };
 
   // ---------- Mano derecha: linterna ----------
-  let lastTorch = false, clickT = 9, lagX = 0, lagY = 0;
+  let lastTorch = false, clickT = 9, lagX = 0, lagY = 0, thrustT = 0;
   const aim = { x: 0, y: 0 };
 
   return {
     aim,
     get dip() { return dip; },
     // La luz enciende recién cuando el pulgar aprieta el botón, no al levantar la mano.
-    get lightGate() { return lastTorch && clickT < 0.3 ? 0 : 1; },
+    // La luz enciende cuando el pulgar aprieta, y sube de a poco en vez de aparecer de golpe.
+    // Se consulta con el estado actual para no quedar un cuadro atrasada (eso hacía un parpadeo).
+    gate(on) {
+      if (on !== lastTorch) { lastTorch = on; clickT = 0; }
+      return on ? Math.max(0, Math.min(1, (clickT - 0.24) / 0.14)) : 0;
+    },
+    // Punta de la antorcha en el mundo (para las llamas).
+    brandTip(out) { return flame.localToWorld(out.set(-0.06, 0, 0)); },
+    thrust() { thrustT = 0.3; },
     reach() { play([{ dyn: reachPose(null, 0), t: 0.4 }]); },
     // Agarrar algo del mundo: estirarse, cerrar los dedos, mirarlo un instante y guardarlo.
     take(name, world, cb) {
@@ -411,7 +464,7 @@ export function createHands(camera, Q, tex, ATLAS) {
       if (dp) step = { pose: dbg || PROPS[dp].pose || 'hold', prop: dp, t: 1, move: 0.01 };
       const want = step && step.prop ? step.prop : null;
       if ((prop ? PROPS[want] !== prop : !!want)) show(want);
-      const busyHands = working > 0 && !step;
+      const busyHands = working > 0 && !step && !s.spear;
       if (step) {
         const fitOf = step.fitOf || step.prop, e = smooth(Math.min(1, stepT / (step.move || Math.min(step.t, 0.26))));
         blend(cur.l, from, step.dyn || LP[step.pose], dp ? 1 : e, fitOf && PROPS[fitOf].fit ? PROPS[fitOf].fit : null);
@@ -420,11 +473,10 @@ export function createHands(camera, Q, tex, ATLAS) {
       dip += ((step && step.dip ? 1 : 0) - dip) * Math.min(1, dt * 9);
 
       // --- derecha ---
-      if (s.torch !== lastTorch) { lastTorch = s.torch; clickT = 0; }
-      clickT += dt;
+      clickT += dt; thrustT = Math.max(0, thrustT - dt);
       const holding = !s.brand && (s.torch || clickT < 0.2);   // al apagar, la mano se queda un instante antes de bajar
-      ease(cur.r, dbg && !dp ? POSE[dbg] || POSE.hide : s.brand ? POSE.brand : holding ? POSE.torch : busyHands ? POSE.work : s.warm ? POSE.warm : POSE.hide, Math.min(1, dt * (holding ? 7 : 9)));
-      const press = Math.exp(-(((clickT - (s.torch ? 0.3 : 0.05)) / 0.07) ** 2)) * 0.4;   // el pulgar aprieta el botón
+      ease(cur.r, dbg && !dp ? POSE[dbg] || POSE.hide : s.spear ? POSE.spear : s.brand ? POSE.brand : holding ? POSE.torch : busyHands ? POSE.work : s.warm ? POSE.warm : POSE.hide, Math.min(1, dt * (holding ? 7 : 9)));
+      const press = Math.exp(-(((clickT - (s.torch ? 0.26 : 0.05)) / 0.07) ** 2)) * 0.22;   // el pulgar aprieta el botón
 
       // Inercia: al girar, las manos (y el haz de la linterna) llegan un poco después que la mirada.
       const cl = (v, m) => Math.max(-m, Math.min(m, v));
@@ -451,10 +503,12 @@ export function createHands(camera, Q, tex, ATLAS) {
         if (s.tremble > 0) a.arm.rotateX(tr() * 4);
         a.hand.rotation.set(c.wrist + Math.sin(s.bob + sign) * 0.03 * amp, 0, 0);   // la muñeca acompaña el paso
         const th = sign === 1 ? [c.thumb[0], c.thumb[1], c.thumb[2] + press] : c.thumb;
-        a.setPose(c.curl, c.spread, th);
+        a.setPose(c.curl, c.spread, th, c.per);
       }
-      torch.visible = !s.brand && (holding || cur.r.p.y < -0.5 || dbg === 'torch');
-      brand.visible = !!s.brand || dbg === 'brand';
+      torch.visible = !s.brand && !s.spear && (holding || cur.r.p.y < -0.5 || dbg === 'torch');
+      brand.visible = (!!s.brand && !s.spear) || dbg === 'brand';
+      spear.visible = !!s.spear || dbg === 'spear';
+      if (spear.visible) { const k2 = Math.sin((thrustT / 0.3) * Math.PI) * 0.28; R.arm.position.addScaledVector(tmp.set(-0.12, -0.5, -0.86), k2); }
       if (brand.visible) { const f = 0.85 + Math.sin(s.t * 17) * 0.1 + Math.random() * 0.15; flame.scale.set(f, 0.9 + Math.random() * 0.2, 1); core.scale.set(0.8 + Math.random() * 0.3, 1, 1); }
       lens.material.color.setScalar(s.torch ? 0.15 + s.lit * 0.75 : 0.05);
     },

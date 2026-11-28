@@ -49,7 +49,7 @@ export function createSky(scene, octaves) {
         #include <colorspace_fragment>
       }`,
   });
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(100, 24, 12), mat);
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(20, 24, 12), mat);
   sky.renderOrder = -10; sky.frustumCulled = false;
   scene.add(sky);
   return sky;
@@ -142,7 +142,7 @@ export function createFireflies(scene, tex, count) {
         vec3 p = mod(position + drift - vec3(uCam.x, 0.0, uCam.z), box) - vec3(15.0, 0.0, 15.0);
         vA = max(0.0, sin(uTime * 1.6 + position.x * 5.0 + position.z * 3.0)) * (1.0 - smoothstep(10.0, 14.0, length(p.xz)));
         vec4 mv = viewMatrix * vec4(p.x + uCam.x, uCam.y - 1.4 + p.y * 0.6, p.z + uCam.z, 1.0);
-        gl_Position = projectionMatrix * mv; gl_PointSize = min(0.16 * uScale / -mv.z, 12.0);
+        gl_Position = projectionMatrix * mv; gl_PointSize = clamp(0.055 * uScale / -mv.z, 1.5, 4.5);
       }`,
     fragmentShader: `uniform sampler2D uMap; uniform float uAmount; varying float vA;
       void main() { gl_FragColor = vec4(vec3(0.8, 1.3, 0.3) * 1.6, 1.0) * texture2D(uMap, gl_PointCoord) * vA * uAmount;
@@ -218,7 +218,7 @@ class Particles {
       if (kind[i] === 0) {        // llama: de amarillo a rojo
         vel[j] *= 1 - dt * 2; vel[j + 2] *= 1 - dt * 2;
         col[c] = 1.0; col[c + 1] = 0.62 - t * 0.5; col[c + 2] = 0.16 - t * 0.15; col[c + 3] = Math.sin(Math.min(1, t * 1.1) * Math.PI) * 0.4;
-        size[i] = 0.42 - t * 0.3;
+        size[i] = (0.42 - t * 0.3) * (max[i] < 0.43 ? 0.38 : 1);
       } else if (kind[i] === 1) { // chispa
         vel[j + 1] -= dt * 0.6; vel[j] += (Math.random() - 0.5) * dt * 3; vel[j + 2] += (Math.random() - 0.5) * dt * 3;
         col[c] = 1.6; col[c + 1] = 0.7; col[c + 2] = 0.2; col[c + 3] = 1 - t;
@@ -245,6 +245,8 @@ export function createFireFX(scene, tex, amount) {
   return {
     setScale(v) { glow.mat.uniforms.uScale.value = v; smoke.mat.uniforms.uScale.value = v; },
     // Vaho al respirar con frío: sale delante de la cara.
+    // Llama suelta en un punto (la punta de la antorcha).
+    flame(p) { glow.spawn(0, p.x + r(0.03), p.y, p.z + r(0.03), r(0.15), 0.5 + Math.random() * 0.4, r(0.15), 0.22 + Math.random() * 0.2); if (Math.random() < 0.06) glow.spawn(1, p.x, p.y + 0.05, p.z, r(0.5), 0.8 + Math.random(), r(0.5), 0.7); },
     breath(p, fwd) {
       for (let i = 0; i < 3; i++) smoke.spawn(3, p.x + fwd.x * 0.35 + r(0.05), p.y - 0.12, p.z + fwd.z * 0.35 + r(0.05), fwd.x * 0.5 + r(0.1), 0.12, fwd.z * 0.5 + r(0.1), 1.1 + Math.random() * 0.5);
     },

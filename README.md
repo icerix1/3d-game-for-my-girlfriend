@@ -21,7 +21,7 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
 
 | | PC | Móvil |
 |---|---|---|
-| Moverse | WASD (Shift corre) | Mitad izquierda (botón de flechas para correr) |
+| Moverse | WASD (Shift corre) | Mitad izquierda (palanca hasta el borde para correr) |
 | Mirar | Mouse | Mitad derecha de la pantalla |
 | Usar / agarrar / comer / beber | E | Botón |
 | Segunda acción (leña, llenar lata) / hervir | G / H | Botón |

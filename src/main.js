@@ -13,7 +13,7 @@ import { createHands } from './hands.js';
 import { createFauna } from './fauna.js';
 
 const HOUR = 25;            // segundos reales por hora de juego (un día = 10 min)
-const EYE = 1.65;
+const EYE = 1.78;
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -122,7 +122,7 @@ const { player, stats } = game;
 const inv = surv.inv;
 const fwd = new THREE.Vector3(), fwd3 = new THREE.Vector3(), tmpV = new THREE.Vector3();
 let seenT = 0, saveT = 15;
-let stepDist = 0, bob = 0, target = null, tSec = 0, lastYaw = player.yaw, lastPitch = 0, pitchRate = 0, roll = 0, sprintToggle = false;
+let stepDist = 0, bob = 0, target = null, tSec = 0, lastYaw = player.yaw, lastPitch = 0, pitchRate = 0, roll = 0;
 let breathT = 2, waterT = 0, water = null, leechWarn = 0;
 
 // ---------- Entrada ----------
@@ -174,7 +174,8 @@ touchEl.addEventListener('pointermove', (e) => {
   }
   if (e.pointerId === joyId) {
     let dx = e.clientX - joy0.x, dy = e.clientY - joy0.y;
-    const d = Math.hypot(dx, dy), max = 50;
+    const d = Math.hypot(dx, dy), max = 58;
+    stickEl.classList.toggle('run', d >= max * 0.93);
     if (d > max) { dx *= max / d; dy *= max / d; }
     input.x = dx / max; input.y = dy / max;
     stickEl.firstChild.style.transform = `translate(${dx}px,${dy}px)`;
@@ -257,7 +258,7 @@ function stopBusy(finished) {
   const b = game.busy;
   game.busy = null; $('progress').hidden = true; actionSig = '';
   hands.stop();
-  if (finished) b.done(); else msg('Te moviste y lo dejaste a medias.');
+  if (finished) b.done(); else { game.fishing = false; msg('Te moviste y lo dejaste a medias.'); }
 }
 
 function lightFire(f) {
@@ -278,7 +279,6 @@ function doAction(id) {
   if (id === 'notes') return togglePanel('notes');
   if (id === 'pack') return togglePanel('pack');
   if (id === 'map') return openPanel(game.panel === 'notes' && noteTab === 'mapa' ? null : 'notes', { tab: 'mapa' });
-  if (id === 'run') { sprintToggle = !sprintToggle; $('q-run').classList.toggle('on', sprintToggle); return; }
   if (id === 'light') {
     if (game.brand > 0) { msg('Tenés la antorcha en esa mano.'); return; }
     if (!game.lightOn && game.battery <= 0 && inv.pila < 1) { msg('La linterna no tiene pilas.'); return; }
@@ -336,7 +336,9 @@ function doAction(id) {
         msg(raw === 'pescado' ? 'El pescado está listo.' : 'Los hongos están listos.');
       }, raw === 'pescado' ? 'fish' : 'mushroom');
     } else if (target && target.type === 'water' && surv.tools.lanza && inPond()) {
+      game.fishing = true;
       startBusy('Pescando…', 6, () => {
+        hands.thrust(); setTimeout(() => { game.fishing = false; }, 420);
         surv.wet = Math.max(surv.wet, 0.5);
         const good = (game.time > 5 && game.time < 8.5) || (game.time > 17 && game.time < 20.5);   // pican más al amanecer y al atardecer
         if (Math.random() < (good ? 0.7 : 0.42)) { if (surv.add('pescado')) { hands.take('fish'); msg('Ensartaste uno.'); } }
@@ -483,16 +485,16 @@ function drawMap() {
     }
     g.setLineDash([]);
   };
-  const label = (t, x, z, size = 15) => { g.font = `italic ${size}px Georgia, serif`; g.fillStyle = '#3a2f20'; g.fillText(t, m(x), m(z)); };
-  for (const pth of PATHS) if (pth !== ROAD) trace(pth, '#8a6b45', 2.5, [6, 6]);
-  trace(STREAM, '#5d7f8e', 4);
-  trace(ROAD, '#3c3a38', 7);
+  const label = (t, x, z, size = 27) => { g.font = `italic ${size}px Georgia, serif`; g.fillStyle = '#3a2f20'; g.fillText(t, m(x), m(z)); };
+  for (const pth of PATHS) if (pth !== ROAD) trace(pth, '#8a6b45', 4, [9, 8]);
+  trace(STREAM, '#5d7f8e', 6);
+  trace(ROAD, '#3c3a38', 10);
   if (known(WORLD.pond.x, WORLD.pond.z)) {
     g.fillStyle = '#7f9aa3'; g.beginPath(); g.arc(m(WORLD.pond.x), m(WORLD.pond.z), WORLD.pond.r * S * 0.9, 0, 6.3); g.fill();
     label('laguna', WORLD.pond.x - 14, WORLD.pond.z + 34);
   }
   const rd = ROAD.pts[8];
-  if (known(rd.x, rd.z)) label('ruta', rd.x + 6, rd.z - 6, 17);
+  if (known(rd.x, rd.z)) label('ruta', rd.x + 6, rd.z - 6, 30);
   g.strokeStyle = '#3a2f20'; g.fillStyle = '#3a2f20'; g.lineWidth = 2;
   for (const c of world.camps) if (known(c.x, c.z)) { g.beginPath(); g.moveTo(m(c.x) - 8, m(c.z) + 6); g.lineTo(m(c.x), m(c.z) - 8); g.lineTo(m(c.x) + 8, m(c.z) + 6); g.closePath(); g.stroke(); }
   for (const s of world.shelters) { g.beginPath(); g.moveTo(m(s.x) - 7, m(s.z) + 5); g.lineTo(m(s.x), m(s.z) - 6); g.lineTo(m(s.x) + 7, m(s.z) + 5); g.stroke(); }
@@ -506,7 +508,7 @@ function drawMap() {
   // norte
   g.strokeStyle = '#3a2f20'; g.lineWidth = 2;
   g.beginPath(); g.moveTo(cv.width - 30, 58); g.lineTo(cv.width - 30, 22); g.lineTo(cv.width - 37, 34); g.moveTo(cv.width - 30, 22); g.lineTo(cv.width - 23, 34); g.stroke();
-  label('N', -200 + (cv.width - 36) / S, -200 + 78 / S, 16);
+  label('N', -200 + (cv.width - 40) / S, -200 + 86 / S, 26);
 }
 
 // ---------- Mochila: fabricar y comer ----------
@@ -647,7 +649,7 @@ function update(dt) {
   if (game.bodyOpen) mx = my = 0;
   const mag = Math.min(1, Math.hypot(mx, my));
   const moving = mag > 0.05;
-  const sprint = (keys.has('ShiftLeft') || sprintToggle) && moving && my < 0 && !surv.winded && stats.energy > 5;
+  const sprint = (keys.has('ShiftLeft') || Math.hypot(input.x, input.y) > 0.93) && moving && my < 0 && !surv.winded && stats.energy > 5;
   const sin = Math.sin(player.yaw), cos = Math.cos(player.yaw);
   fwd.set(-sin, 0, -cos);
   const depth = waterDepth(player.pos.x, player.pos.z);
@@ -710,7 +712,8 @@ function update(dt) {
   const weak = game.battery < 20;
   const flick = game.flicker > 0 || (weak && Math.random() < 0.04) ? (Math.random() > 0.55 ? 1 : 0.05) : 1;
   const lit = game.lightOn ? flick * (weak ? 0.35 + game.battery / 31 : 1) : 0;
-  torch.intensity = 90 * lit * hands.lightGate;
+  torch.intensity = 90 * lit * hands.gate(game.lightOn);
+  if (game.brand > 0 && Math.random() < dt * 28) fireFX.flame(hands.brandTip(tmpV));
   torch.target.position.set(0.02 + hands.aim.x, -0.02 + hands.aim.y, -2);
   // Antorcha: alumbra menos y se consume, más rápido bajo la lluvia.
   if (game.brand > 0) {
@@ -774,7 +777,7 @@ function update(dt) {
   flies.visible = fu.uAmount.value > 0.01;
 
   const scared = Math.max(mad, stats.energy < 10 ? 0.6 : 0, stats.warmth < 25 ? 0.8 : 0);
-  hands.update(dt, { torch: game.lightOn, brand: game.brand > 0, lit, warm: byFire && !moving && fireNear.dist < 3.2, bob, tremble: scared, moving: moving ? 1 : 0, sprint, yawRate: turn, pitchRate, t: tSec });
+  hands.update(dt, { torch: game.lightOn, brand: game.brand > 0, spear: !!game.fishing, lit, warm: byFire && !moving && fireNear.dist < 3.2, bob, tremble: scared, moving: moving ? 1 : 0, sprint, yawRate: turn, pitchRate, t: tSec });
   fauna.update(dt, { pos: player.pos, yaw: player.yaw, day: world.day, moving, lightOn: game.lightOn, sanity: stats.sanity, rain: weather.rain, fogRange: env.fogRange, t: tSec });
 
   if ((waterT -= dt) <= 0) { waterT = 0.5; water = world.nearestWater(player.pos); }
