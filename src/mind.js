@@ -1,0 +1,61 @@
+// El "director" del terror psicológico. No existe ninguna criatura:
+// todo lo que pasa acá son sonidos y pequeños cambios del mundo ligados a la cordura.
+
+const rnd = (a, b) => a + Math.random() * (b - a);
+
+export class Mind {
+  constructor(game) {
+    this.g = game;
+    this.next = 18;
+    this.followT = 0;
+    this.last = '';
+  }
+
+  // Un punto fuera de la vista, detrás del jugador.
+  behind(dist, spread = 1.0) {
+    const { pos, yaw } = this.g.player;
+    const a = yaw + rnd(-spread, spread);
+    return { x: pos.x + Math.sin(a) * dist, y: pos.y, z: pos.z + Math.cos(a) * dist };
+  }
+
+  onStep() {
+    if (this.followT <= 0) return;
+    // Pasos que copian los tuyos con un pequeño retraso: cuando frenás, suena uno de más.
+    setTimeout(() => this.g.audio.step(0.9, this.behind(rnd(5, 7), 0.4)), 300);
+  }
+
+  update(dt) {
+    const s = this.g.stats.sanity;
+    if (this.followT > 0) this.followT -= dt;
+    if (s >= 70) return;
+    this.next -= dt;
+    if (this.next > 0) return;
+    this.next = (10 + (s / 70) * 38) * rnd(0.6, 1.4);
+    this.trigger(s);
+  }
+
+  trigger(s, force) {
+    const g = this.g, a = g.audio, w = g.world;
+    const lit = w.litFire(g.player.pos);
+    const events = [
+      ['snap', 70, () => a.snap(this.behind(rnd(7, 14)))],
+      ['silence', 65, () => a.silence(rnd(7, 12))],
+      ['follow', 60, () => { this.followT = rnd(14, 24); }],
+      ['knock', 55, () => a.knock(this.behind(rnd(14, 24), 1.4))],
+      ['flicker', 50, () => { if (g.lightOn) g.flicker = rnd(0.8, 2); else a.snap(this.behind(5)); }],
+      ['firelie', 45, () => { if (lit && lit.dist > 14) lit.fire.fake = true; else a.knock(this.behind(18)); }],
+      ['whisper', 40, () => a.whisper(this.behind(rnd(1.5, 3), 0.9))],
+      ['cairn', 35, () => {
+        if (w.cairns.length < 4) { const p = this.behind(rnd(9, 13), 0.5); w.addCairn(p.x, p.z); }
+        a.silence(5);
+      }],
+      ['breath', 30, () => a.breath(this.behind(1.2, 0.5))],
+    ];
+    let pool = events.filter((e) => s < e[1] && e[0] !== this.last);
+    if (force) pool = events.filter((e) => e[0] === force);
+    if (!pool.length) return;
+    const ev = pool[Math.floor(Math.random() * pool.length)];
+    this.last = ev[0];
+    ev[2]();
+  }
+}

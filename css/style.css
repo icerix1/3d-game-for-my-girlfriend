@@ -1,0 +1,58 @@
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #d8dcd6;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif; user-select: none; -webkit-user-select: none; }
+[hidden] { display: none !important; }
+#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#vignette { position: fixed; inset: 0; pointer-events: none; opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 35%, rgba(0,0,0,.95) 100%); }
+#touch { position: fixed; inset: 0; touch-action: none; }
+#fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 1.4s; }
+#fade.on { opacity: 1; }
+
+#hud { position: fixed; top: max(10px, env(safe-area-inset-top)); left: max(10px, env(safe-area-inset-left));
+  font-size: 11px; pointer-events: none; text-shadow: 0 1px 2px #000; }
+#clock { font-size: 13px; margin-bottom: 6px; letter-spacing: .04em; }
+.bar { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+.bar span { width: 52px; opacity: .8; }
+.bar b { width: 86px; height: 6px; background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.18); border-radius: 3px; overflow: hidden; }
+.bar i { display: block; height: 100%; width: 100%; background: #9aa89a; }
+.bar[data-k=health] i { background: #b8504a; }
+.bar[data-k=hunger] i { background: #b8904a; }
+.bar[data-k=thirst] i { background: #4a8ab8; }
+.bar[data-k=energy] i { background: #a8b84a; }
+.bar[data-k=warmth] i { background: #c8743a; }
+.bar[data-k=sanity] i { background: #8f7ab8; }
+.bar.low span { color: #ff8478; opacity: 1; }
+#inv { margin-top: 6px; font-size: 12px; }
+
+#cross { position: fixed; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%;
+  background: rgba(255,255,255,.5); pointer-events: none; }
+#msgs { position: fixed; left: 0; right: 0; top: 18%; text-align: center; pointer-events: none; padding: 0 16px; }
+#msgs div { display: inline-block; margin: 3px auto; padding: 5px 12px; background: rgba(0,0,0,.55); border-radius: 4px;
+  font-size: 14px; animation: msg 5s forwards; }
+#msgs div::after { content: ""; display: block; }
+@keyframes msg { 0% { opacity: 0; } 8% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
+
+#actions { position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+#actions button { font: inherit; font-size: 14px; color: #e4e8e2; background: rgba(10,14,12,.6);
+  border: 1px solid rgba(255,255,255,.25); border-radius: 8px; padding: 10px 14px; min-height: 44px; touch-action: manipulation; }
+#actions button:active { background: rgba(80,90,84,.7); }
+#actions kbd { font: inherit; font-size: 11px; opacity: .6; margin-left: 8px; border: 1px solid rgba(255,255,255,.3); border-radius: 3px; padding: 0 4px; }
+
+#stick { position: fixed; width: 110px; height: 110px; margin: -55px 0 0 -55px; border-radius: 50%;
+  border: 1px solid rgba(255,255,255,.2); display: none; pointer-events: none; }
+#stick i { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px; border-radius: 50%; background: rgba(255,255,255,.22); }
+
+#overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: rgba(2,4,5,.86); overflow: auto; }
+.panel { max-width: 460px; text-align: center; }
+.panel h1 { font-weight: 300; letter-spacing: .3em; text-transform: uppercase; font-size: 30px; margin: 0 0 14px; }
+.panel p { line-height: 1.5; margin: 8px 0; }
+.panel ul { text-align: left; font-size: 14px; line-height: 1.55; padding-left: 20px; opacity: .85; }
+.panel .hint { font-size: 13px; opacity: .7; }
+.panel button { font: inherit; font-size: 16px; margin-top: 12px; padding: 12px 34px; color: #e4e8e2; background: transparent;
+  border: 1px solid rgba(255,255,255,.5); border-radius: 6px; cursor: pointer; }
+.panel button:hover { background: rgba(255,255,255,.1); }
+.mob { display: none; }
+@media (pointer: coarse) { .pc { display: none; } .mob { display: list-item; } #actions kbd { display: none; } }

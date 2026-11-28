@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Nadie más</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="vignette"></div>
+  <div id="touch"><div id="stick"><i></i></div></div>
+
+  <div id="hud" hidden>
+    <div id="clock"></div>
+    <div class="bar" data-k="health"><span>Salud</span><b><i></i></b></div>
+    <div class="bar" data-k="hunger"><span>Hambre</span><b><i></i></b></div>
+    <div class="bar" data-k="thirst"><span>Sed</span><b><i></i></b></div>
+    <div class="bar" data-k="energy"><span>Energía</span><b><i></i></b></div>
+    <div class="bar" data-k="warmth"><span>Calor</span><b><i></i></b></div>
+    <div class="bar" data-k="sanity"><span>Cordura</span><b><i></i></b></div>
+    <div id="inv"></div>
+  </div>
+  <div id="cross" hidden></div>
+  <div id="msgs"></div>
+  <div id="actions" hidden></div>
+  <div id="fade"></div>
+
+  <div id="overlay">
+    <div class="panel">
+      <h1>Nadie más</h1>
+      <p id="ov-text">Te despertás solo en el bosque. Falta poco para que anochezca.</p>
+      <ul id="ov-help">
+        <li>Juntá <b>palos</b> y hacé una <b>fogata</b> antes de la noche.</li>
+        <li>Comé <b>bayas</b>, tomá agua en la <b>laguna</b> (se escucha de lejos).</li>
+        <li>En la oscuridad baja la <b>cordura</b>. No hay nadie más en el bosque.</li>
+        <li class="pc">WASD moverse · Mouse mirar · Shift correr · E usar · Q fogata · R dormir · F linterna</li>
+        <li class="mob">Mitad izquierda: moverse · Mitad derecha: mirar · Botones: acciones</li>
+      </ul>
+      <p class="hint">🎧 Jugalo con auriculares.</p>
+      <button id="start">Empezar</button>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
