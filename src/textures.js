@@ -27,6 +27,22 @@ function makeBirch() {
   return t;
 }
 
+// Asfalto gastado: gris con grano, bordes pintados y línea central cortada.
+function makeAsphalt() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 256;
+  const g = cv.getContext('2d'), R = mulberry32(9);
+  g.fillStyle = '#6b6b6c'; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 5000; i++) { const v = 70 + R() * 80; g.fillStyle = `rgba(${v},${v},${v},0.5)`; g.fillRect(R() * 256, R() * 256, 1.5, 1.5); }
+  g.strokeStyle = 'rgba(40,40,42,0.55)'; g.lineWidth = 1.2;
+  for (let i = 0; i < 9; i++) { let x = R() * 256, y = R() * 256; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 6; k++) { x += R() * 30 - 15; y += R() * 26; g.lineTo(x, y); } g.stroke(); }
+  g.fillStyle = 'rgba(214,210,196,0.8)'; g.fillRect(14, 0, 7, 256); g.fillRect(235, 0, 7, 256);
+  g.fillStyle = 'rgba(214,196,120,0.8)'; g.fillRect(125, 30, 7, 120);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
 function makeDot() {
   const cv = document.createElement('canvas');
   cv.width = cv.height = 64;
@@ -49,5 +65,5 @@ export function loadTextures(aniso, atlasScale) {
   const pair = (n) => ({ map: load(n + '_d', true), normalMap: load(n + '_n', false) });
   const atlas = loader.load(atlasScale < 1 ? 'assets/atlas_s.webp' : 'assets/atlas.webp');
   atlas.colorSpace = THREE.SRGBColorSpace; atlas.anisotropy = aniso;
-  return { ground: pair('ground'), ground2: load('ground2_d', true), ground3: load('ground3_d', true), birch: makeBirch(), bark: pair('bark'), rock: pair('rock'), atlas, dot: makeDot() };
+  return { ground: pair('ground'), ground2: load('ground2_d', true), ground3: load('ground3_d', true), birch: makeBirch(), asphalt: makeAsphalt(), bark: pair('bark'), rock: pair('rock'), atlas, dot: makeDot() };
 }

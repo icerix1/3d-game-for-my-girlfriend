@@ -383,14 +383,25 @@ export function createWorld(scene, tex, Q) {
 
   // La ruta: una cinta de asfalto gastado con postes al costado.
   {
-    const pos = [], idx = [], uv = [], P = ROAD.pts;
-    for (let i = 0; i < P.length; i++) {
-      const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz);
-      for (const sd of [-1, 1]) { const x = P[i].x - (dz / l) * 2.6 * sd, z = P[i].z + (dx / l) * 2.6 * sd; pos.push(x, heightAt(x, z) + 0.07, z); uv.push(sd < 0 ? 0 : 1, i * 1.2); }
-      if (i) { const k = (i - 1) * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
+    // Se arma con muchos tramos cortos y varias franjas a lo ancho para que copie el relieve
+    // (con tramos largos quedaba enterrada bajo el terreno).
+    const pos = [], idx = [], uv = [], P = ROAD.pts, W = 5;
+    let row = 0, dist = 0;
+    for (let i = 0; i < P.length - 1; i++) {
+      const a = P[i], b = P[i + 1], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz), n = Math.ceil(l);
+      for (let k = i ? 1 : 0; k <= n; k++) {
+        const cx = a.x + (dx * k) / n, cz = a.z + (dz * k) / n;
+        if (k) dist += l / n;
+        for (let j = 0; j < W; j++) {
+          const o = (j / (W - 1) - 0.5) * 5.2, x = cx - (dz / l) * o, z = cz + (dx / l) * o;
+          pos.push(x, heightAt(x, z) + 0.17, z); uv.push(j / (W - 1), dist / 8);
+        }
+        if (row) for (let j = 0; j < W - 1; j++) { const q = (row - 1) * W + j; idx.push(q, q + 1, q + W, q + 1, q + W + 1, q + W); }
+        row++;
+      }
       if (i % 3 === 0) {
         const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1, 0.12).translate(0, 0.5, 0), new THREE.MeshLambertMaterial({ color: 0xb8b6ae }));
-        const x = P[i].x + (dz / l) * 3.3, z = P[i].z - (dx / l) * 3.3;
+        const x = a.x + (dz / l) * 3.3, z = a.z - (dx / l) * 3.3;
         post.position.set(x, heightAt(x, z), z); post.updateMatrix(); post.matrixAutoUpdate = false;
         scene.add(post);
       }
@@ -398,7 +409,7 @@ export function createWorld(scene, tex, Q) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(idx); g.computeVertexNormals();
-    const road = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: tex.rock.map, color: 0x77777a }));
+    const road = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: tex.asphalt }));
     road.receiveShadow = shadows; road.matrixAutoUpdate = false;
     scene.add(road);
   }

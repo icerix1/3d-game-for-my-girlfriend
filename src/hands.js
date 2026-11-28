@@ -182,7 +182,31 @@ function buildArm(s, M) {
     }
     return best;
   };
-  const api = { arm, hand, setPose, gripCavity, fitGrip, onReady: null, ready: () => !!rig };
+  // Para sostener un cilindro de radio r apoyado en la palma: dónde va, y cuánto se pueden cerrar los
+  // dedos sin atravesarlo (se mide la distancia real de cada falange al eje del objeto).
+  const palmGrip = (r, thumbPose) => {
+    arm.updateWorldMatrix(true, true);
+    const P = new THREE.Vector3(), loc = (b) => hand.worldToLocal(b.getWorldPosition(P).clone());
+    const kn = rig.fingers.map((f) => loc(f.j[0].b));
+    const K = kn.reduce((a, b) => a.add(b.clone()), new THREE.Vector3()).multiplyScalar(0.25);
+    const axis = kn[3].clone().sub(kn[0]).normalize();
+    const center = new THREE.Vector3(K.x, K.y - (0.0255 + r), K.z - 0.005);
+    const base = [1.25, 1.5, 0.85], d = new THREE.Vector3();
+    let curl = base.map((c) => c * 0.2);
+    for (let k = 1.3; k >= 0.2; k -= 0.025) {
+      const c = base.map((v) => v * k);
+      setPose(c, 0, thumbPose);
+      arm.updateWorldMatrix(true, true);
+      let min = 1;
+      for (const f of rig.fingers) for (const b of [f.j[1].b, f.j[2].b, f.j[2].b.children[0]]) {
+        d.copy(loc(b)).sub(center); d.addScaledVector(axis, -d.dot(axis));
+        min = Math.min(min, d.length());
+      }
+      if (min >= r + 0.0078) { curl = c; break; }
+    }
+    return { curl, center, axis, palm: new THREE.Vector3(K.x, K.y - 0.02, K.z * 0.62) };
+  };
+  const api = { arm, hand, setPose, gripCavity, fitGrip, palmGrip, onReady: null, ready: () => !!rig };
   return api;
 }
 
@@ -216,17 +240,20 @@ export function createHands(camera, Q, tex, ATLAS) {
   };
   const wood = lam({ map: tex.bark.map, color: 0xd8c0a0 });
   const group = (...ms) => { const g = new THREE.Group(); g.add(...ms); return g; };
+  // kind: 'grip' = cilindro atravesado en el puño; 'stem' = se sostiene por el tallo y asoma del puño;
+  // 'cup' = suelto en la palma hacia arriba. r = radio real por donde se agarra.
+  const stem = (rect, w, h, alongX) => { const m = card(rect, w, h); m.geometry.translate(alongX ? w / 2 - 0.015 : 0, alongX ? 0 : h / 2 - 0.015, 0); return m; };
   const PROPS = {
-    stick: { r: 0.017, mesh: cyl(0.012, 0.015, 0.62, 0.1, wood) },
-    log: { r: 0.039, mesh: cyl(0.03, 0.033, 0.28, 0.02, lam({ map: tex.bark.map })) },
-    can: { r: 0.033, mesh: cyl(0.028, 0.028, 0.1, 0, lam({ color: 0x9aa0a3 })), upright: true },
-    battery: { r: 0.011, mesh: cyl(0.008, 0.008, 0.05, 0, lam({ color: 0x8a7a30 })) },
-    leaf: { r: 0.009, mesh: group(card(ATLAS.bigleaf, 0.24, 0.14)), flat: true, out: 0.13 },
-    tinder: { r: 0.012, mesh: group(card(ATLAS.dry, 0.22, 0.22)), flat: true },
-    herb: { r: 0.01, mesh: group(card(ATLAS.herb, 0.22, 0.24)), flat: true },
-    berry: { r: 0.012, mesh: group(...[0, 1, 2].map((i) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 6), lam({ color: 0xa8182c })); m.position.set(i * 0.016 - 0.016, (i % 2) * 0.012, 0); return m; })), flat: true },
-    mushroom: { r: 0.01, mesh: group(new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.008, 0.05, 6), lam({ color: 0xd8cdb4 })),
-      (() => { const c = new THREE.Mesh(new THREE.SphereGeometry(0.024, 9, 5, 0, 6.29, 0, 1.5).scale(1, 0.6, 1), lam({ color: 0x8a5a32 })); c.position.y = 0.022; return c; })()), flat: true },
+    stick: { kind: 'grip', r: 0.0135, mesh: cyl(0.012, 0.015, 0.62, 0.1, wood) },
+    log: { kind: 'grip', r: 0.032, mesh: cyl(0.03, 0.034, 0.28, 0.02, lam({ map: tex.bark.map })), thumb: [0.55, 0.45, 0.25] },
+    can: { kind: 'grip', r: 0.028, mesh: cyl(0.028, 0.028, 0.1, 0.005, lam({ color: 0x9aa0a3 })), thumb: [0.5, 0.5, 0.25] },
+    battery: { kind: 'cup', mesh: group(cyl(0.007, 0.007, 0.05, 0, lam({ color: 0x8a7a30 })), (() => { const m = cyl(0.007, 0.007, 0.05, 0, lam({ color: 0x8a7a30 })); m.position.z = 0.016; return m; })()) },
+    leaf: { kind: 'stem', r: 0.006, mesh: stem(ATLAS.bigleaf, 0.26, 0.15, true), alongX: true },
+    tinder: { kind: 'stem', r: 0.009, mesh: stem(ATLAS.dry, 0.2, 0.2, false) },
+    herb: { kind: 'stem', r: 0.007, mesh: stem(ATLAS.herb, 0.2, 0.22, false) },
+    berry: { kind: 'cup', mesh: group(...[0, 1, 2, 3].map((i) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.0095, 8, 6), lam({ color: 0xa8182c })); m.position.set((i % 2) * 0.019 - 0.009, 0, (i >> 1) * 0.018 - 0.009); return m; })) },
+    mushroom: { kind: 'cup', mesh: group(new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.008, 0.04, 6).rotateZ(1.2), lam({ color: 0xd8cdb4 })),
+      (() => { const c = new THREE.Mesh(new THREE.SphereGeometry(0.022, 9, 5, 0, 6.29, 0, 1.5).scale(1, 0.6, 1).rotateZ(1.2), lam({ color: 0x8a5a32 })); c.position.set(-0.02, 0.008, 0); return c; })()) },
   };
   for (const k in PROPS) { PROPS[k].mesh.visible = false; L.hand.add(PROPS[k].mesh); }
 
@@ -246,6 +273,11 @@ export function createHands(camera, Q, tex, ATLAS) {
     work: { p: V(0.12, -0.3, -0.42), q: euler(0.55, 0, -0.25), curl: [1.0, 1.2, 0.7], spread: 0, thumb: [0.2, 0.7, 0.4] },
     cup: { p: V(0.05, -0.17, -0.22), q: euler(0.2, 0.5, -1.3), curl: [0.45, 0.5, 0.3], spread: 0, thumb: [0.2, 0.4, 0.2] },   // mano ahuecada a la boca
     warm: { p: V(0.17, -0.31, -0.45), q: euler(0.98, 0, -0.22), curl: [0.12, 0.22, 0.16], spread: 1, thumb: [0.75, 0.1, 0.15] },
+    // tomar de la lata: el puño la inclina con la boca hacia la cara
+    sip: { p: V(0.09, -0.2, -0.3), q: frame(V(0, -0.8, -0.6), V(0.5, -0.6, 0.6)), curl: FIST, spread: 0, thumb: THUMB },
+    palmup: { p: V(0.15, -0.3, -0.44), q: euler(-0.35, 0.1, 2.9), curl: [0.4, 0.45, 0.3], spread: 0.3, thumb: [0.6, 0.2, 0.2] },
+    // mano a la boca: dedos hacia arriba, palma hacia la cara, antebrazo que sube desde abajo
+    mouthup: { p: V(0.08, -0.2, -0.28), q: frame(V(-0.94, -0.2, -0.02), V(0.2, -0.95, 0.1)), curl: [0.4, 0.45, 0.3], spread: 0.3, thumb: [0.6, 0.2, 0.2] },
     reach: { p: V(0.13, -0.3, -0.52), q: euler(0.2, 0.15, -0.25), curl: [0.45, 0.5, 0.35], spread: 0.7, thumb: [0.7, 0.25, 0.3] },
     fist: { p: V(0.17, -0.31, -0.45), q: euler(0.98, 0, -0.22), curl: FIST, spread: 0, thumb: THUMB },
   };
@@ -254,13 +286,9 @@ export function createHands(camera, Q, tex, ATLAS) {
   for (const k in POSE) LP[k] = mirror(POSE[k]);
 
   // Al cargar cada mano se mide el hueco de los dedos y se encaja lo que sostiene.
-  const seat = (obj, fit, s, prop) => {
-    // El objeto apunta a lo largo del hueco; en la izquierda sale hacia el lado del pulgar... se espeja el eje.
-    const axis = fit.axis.clone().multiplyScalar(s < 0 ? 1 : -1);
-    obj.quaternion.setFromUnitVectors(V(1, 0, 0), axis);
+  const seat = (obj, fit, s) => {
+    obj.quaternion.setFromUnitVectors(V(1, 0, 0), fit.axis.clone().multiplyScalar(s < 0 ? 1 : -1));
     obj.position.copy(fit.center);
-    if (prop && prop.flat) obj.position.addScaledVector(axis, prop.out || 0.06).add(V(0, 0.02, -0.02));
-    if (prop && prop.upright) obj.rotateZ(0);
   };
   R.onReady = () => {
     const fit = R.fitGrip(0.0165, THUMB);
@@ -269,15 +297,30 @@ export function createHands(camera, Q, tex, ATLAS) {
     torch.position.addScaledVector(fit.axis, -0.02);
   };
   L.onReady = () => {
-    for (const k in PROPS) { const pr = PROPS[k]; pr.fit = L.fitGrip(pr.r, THUMB); seat(pr.mesh, pr.fit, 1, pr); }
+    for (const k in PROPS) {
+      const pr = PROPS[k];
+      if (pr.kind === 'cup') {   // suelto sobre la palma abierta
+        const g = L.palmGrip(0.02, THUMB);
+        pr.fit = { curl: [0.4, 0.45, 0.3], thumb: [0.6, 0.2, 0.2] }; pr.pose = 'palmup';
+        pr.mesh.position.copy(g.palm).add(V(0, -0.012, 0));
+        continue;
+      }
+      const g = L.palmGrip(pr.r, pr.thumb || THUMB);
+      pr.fit = { curl: g.curl, thumb: pr.thumb || THUMB };
+      if (pr.kind === 'grip') { seat(pr.mesh, g, 1); continue; }
+      // tallo: sale del puño por el lado del pulgar, con la cara hacia quien mira (el eje del antebrazo)
+      const out = g.axis.clone().negate(), nz = V(0, 0, 1).addScaledVector(out, -out.z).normalize(), side = new THREE.Vector3().crossVectors(out, nz);
+      pr.mesh.quaternion.setFromRotationMatrix(pr.alongX ? new THREE.Matrix4().makeBasis(out, side.negate(), nz) : new THREE.Matrix4().makeBasis(side, out, nz));
+      pr.mesh.position.copy(g.center);
+    }
   };
 
   const state = (pose) => ({ p: pose.p.clone(), q: pose.q.clone(), curl: [...pose.curl], spread: pose.spread, thumb: [...pose.thumb] });
   const cur = { r: state(POSE.hide), l: state(LP.hide) };
-  const ease = (c, t, k, curl) => {
+  const ease = (c, t, k, fit) => {
     c.p.lerp(t.p, k); c.q.slerp(t.q, k);
-    const tc = curl || t.curl;
-    for (let i = 0; i < 3; i++) { c.curl[i] += (tc[i] - c.curl[i]) * k; c.thumb[i] += (t.thumb[i] - c.thumb[i]) * k; }
+    const tc = fit ? fit.curl : t.curl, tt = fit ? fit.thumb : t.thumb;
+    for (let i = 0; i < 3; i++) { c.curl[i] += (tc[i] - c.curl[i]) * k; c.thumb[i] += (tt[i] - c.thumb[i]) * k; }
     c.spread += (t.spread - c.spread) * k;
   };
 
@@ -288,9 +331,9 @@ export function createHands(camera, Q, tex, ATLAS) {
   return {
     reach() { seq = [{ pose: 'reach', t: 0.4 }]; show(null); },
     // Agarrar algo y mirarlo un instante antes de guardarlo.
-    take(name) { seq = [{ pose: 'reach', t: 0.22 }, { pose: 'hold', t: 0.75, prop: name }]; },
-    eat(name) { seq = [{ pose: 'reach', t: 0.2 }, { pose: 'hold', t: 0.3, prop: name }, { pose: 'mouth', t: 0.8, prop: name }]; },
-    drink(name) { seq = name ? [{ pose: 'hold', t: 0.3, prop: name }, { pose: 'mouth', t: 1.1, prop: name }] : [{ pose: 'reach', t: 0.35 }, { pose: 'cup', t: 0.9 }]; },
+    take(name) { seq = [{ pose: 'reach', t: 0.22 }, { pose: PROPS[name].pose || 'hold', t: 0.75, prop: name }]; },
+    eat(name) { const up = PROPS[name].pose; seq = [{ pose: 'reach', t: 0.2 }, { pose: up || 'hold', t: 0.3, prop: name }, { pose: up ? 'mouthup' : 'mouth', t: 0.8, prop: name }]; },
+    drink(name) { seq = name ? [{ pose: 'hold', t: 0.3, prop: name }, { pose: 'sip', t: 1.1, prop: name }] : [{ pose: 'reach', t: 0.35 }, { pose: 'cup', t: 0.9 }]; },
     // Tareas largas: frotar, atar, revolver. Con `name` la izquierda sostiene eso sobre el fuego.
     work(dur, name = null) { working = dur; seq = name ? [{ pose: 'over', t: dur, prop: name }] : []; if (!name) show(null); },
     stop() { working = 0; seq = []; },
@@ -303,12 +346,14 @@ export function createHands(camera, Q, tex, ATLAS) {
       if (step) { if (step.prop !== undefined && (!prop || PROPS[step.prop] !== prop)) show(step.prop); if (!step.prop && prop) show(null); if ((step.t -= dt) <= 0) seq.shift(); }
       else if (prop) show(null);
       step = seq[0];
+      const dp = window.__handProp;   // solo para revisar agarres
+      if (dp) { if (PROPS[dp] !== prop) show(dp); step = { pose: dbg || PROPS[dp].pose || 'hold', prop: dp }; }
       const busyHands = working > 0 && !step;
 
-      const rt = dbg ? POSE[dbg] || POSE.hide : s.torch ? POSE.torch : busyHands ? POSE.work : s.warm ? POSE.warm : POSE.hide;
-      const lt = dbg ? LP[dbg] || LP.hide : step ? LP[step.pose] : busyHands ? LP.work : s.warm ? LP.warm : LP.hide;
+      const rt = dbg && !dp ? POSE[dbg] || POSE.hide : s.torch ? POSE.torch : busyHands ? POSE.work : s.warm ? POSE.warm : POSE.hide;
+      const lt = dbg && !dp ? LP[dbg] || LP.hide : step ? LP[step.pose] : busyHands ? LP.work : s.warm ? LP.warm : LP.hide;
       ease(cur.r, rt, k);
-      ease(cur.l, lt, step ? Math.min(1, dt * 13) : k, step && step.prop && PROPS[step.prop].fit ? PROPS[step.prop].fit.curl : null);
+      ease(cur.l, lt, step ? Math.min(1, dt * 13) : k, step && step.prop && PROPS[step.prop].fit ? PROPS[step.prop].fit : null);
 
       const ax = Math.min(1, camera.aspect * 0.8);   // en pantalla vertical las manos se acercan al centro
       const sway = Math.sin(s.bob) * 0.012 * s.moving, lift = Math.abs(Math.cos(s.bob)) * 0.01 * s.moving, breathe = Math.sin(s.t * 1.6) * 0.004;
