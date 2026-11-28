@@ -35,7 +35,7 @@ const camera = new THREE.PerspectiveCamera(72, 1, 0.08, Q.far);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 const torch = new THREE.SpotLight(0xfff0d0, 0, 45, 0.5, 0.7, 1.4);
-torch.position.set(0.2, -0.22, -0.62);
+torch.position.set(0.19, -0.13, -0.58);
 torch.target.position.set(0.02, -0.02, -2);
 if (Q.torchShadow) { torch.castShadow = true; torch.shadow.mapSize.set(512, 512); torch.shadow.camera.near = 0.6; torch.shadow.camera.far = 40; torch.shadow.bias = -0.002; }
 camera.add(torch, torch.target);
@@ -46,7 +46,7 @@ const fireFX = createFireFX(scene, tex.dot, Q.particles);
 const rain = createRain(scene, Q.rain);
 const flies = createFireflies(scene, tex.dot, Q.flies);
 const prints = createFootprints(scene, tex.dot);
-const hands = createHands(camera);
+const hands = createHands(camera, Q);
 const post = Q.post ? createPost(renderer, scene, camera, Q) : null;
 if (post) { post.uniforms.uExposure.value = 1.15; $('vignette').hidden = true; }
 
