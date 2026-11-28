@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { WORLD, STREAM, PATHS, mulberry32, vnoise, smooth, lerp, heightAt, waterDepth, lineDist, pathDist, density, forestZone } from './terrain.js';
-import { createForest, Builder, Scatter, grassGeometry, carpetGeometry, rosetteGeometry, bushGeometry, leafMaterial, U, VARIANTS_OF } from './vegetation.js';
+import { WORLD, STREAM, PATHS, mulberry32, vnoise, smooth, lerp, heightAt, waterDepth, lineDist, pathDist, density, forestZone, ROAD } from './terrain.js';
+import { createForest, variantTable, Builder, Scatter, grassGeometry, carpetGeometry, rosetteGeometry, bushGeometry, leafMaterial, U } from './vegetation.js';
 import { ATLAS } from './textures.js';
 import { createSky, createWaterMaterial } from './fx.js';
 
@@ -33,11 +33,12 @@ export function createWorld(scene, tex, Q) {
     birch: [['birch', 0.72], ['oak', 0.16], ['spruce', 0.06], ['dead', 0.06]],
   };
   const TINT = { spruce: [0.72, 0.8, 0.76], scots: [0.84, 0.88, 0.78], oak: [0.94, 0.94, 0.8], birch: [1.08, 1.06, 0.84], dead: [1, 1, 1] };
+  const VT = variantTable(Q), VARIANTS_OF = VT.of;
   const placements = [];
   let tries = 0;
   while (placements.length < 2500 && tries++ < 40000) {
     const x = rand(-S / 2, S / 2), z = rand(-S / 2, S / 2);
-    if (pondDist(x, z) < 23 || Math.hypot(x, z) < 5 || pathDist(x, z, 2.2) < 2.2 || streamDist(x, z, 4.5) < 4.5) continue;
+    if (pondDist(x, z) < 23 || Math.hypot(x, z) < 5 || pathDist(x, z, 2.2) < 2.2 || streamDist(x, z, 4.5) < 4.5 || lineDist(ROAD, x, z, 4.5)) continue;
     if (rng() > 0.12 + 0.88 * density(x, z)) continue;
     const zone = forestZone(x, z), grove = vnoise(x * 0.02 + 7, z * 0.02 + 90);
     const table = MIX[zone < 0.42 ? 'conifer' : zone < 0.6 ? 'mixed' : grove > 0.6 ? 'birch' : 'broad'];
@@ -50,7 +51,7 @@ export function createWorld(scene, tex, Q) {
     placements.push({ x, z, y: heightAt(x, z) - 0.1, rot: rand(0, 6.28), s, sx: s * rand(0.85, 1.25), v, kind, sapling,
       tx: rand(-tilt, tilt), tz: rand(-tilt, tilt), tint: [t[0] * c, t[1] * rand(0.9, 1.1), t[2] * c] });
   }
-  const forest = createForest(scene, tex, Q, placements, rng);
+  const forest = createForest(scene, tex, Q, placements, rng, VT.kinds);
   for (const p of placements) addSolid(p.x, p.z, forest.variants[p.v].radius * p.sx);
 
   // ---------- Terreno: tierra y cubierta verde mezcladas, sombra bajo los árboles ----------
@@ -94,7 +95,8 @@ export function createWorld(scene, tex, Q) {
   tGeo.setAttribute('aMix', new THREE.BufferAttribute(mix, 2));
   tGeo.computeVertexNormals();
   const wet = { value: 0 };
-  const terrainMat = new THREE.MeshLambertMaterial({ map: tex.ground.map, normalMap: tex.ground.normalMap, vertexColors: true });
+  const nm = (t) => (Q.normalMaps ? t : null);   // en calidad baja no se usa relieve por píxel
+  const terrainMat = new THREE.MeshLambertMaterial({ map: tex.ground.map, normalMap: nm(tex.ground.normalMap), vertexColors: true });
   terrainMat.onBeforeCompile = (sh) => {
     sh.uniforms.uMap2 = { value: tex.ground2 }; sh.uniforms.uMap3 = { value: tex.ground3 }; sh.uniforms.uWet = wet;
     sh.vertexShader = 'attribute vec2 aMix;\nvarying vec2 vMix;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vMix = aMix;');
@@ -106,9 +108,33 @@ export function createWorld(scene, tex, Q) {
        diffuseColor *= mix(gc, d3 * vec4(1.15, 1.05, 0.9, 1.0), lm * (1.0 - gm * 0.55));
        diffuseColor.rgb *= 1.0 - 0.4 * uWet;`);
   };
-  const terrain = new THREE.Mesh(tGeo, terrainMat);
-  terrain.receiveShadow = shadows;
-  scene.add(terrain);
+  // El terreno se parte en bloques: así solo se dibujan los que están a la vista y dentro de la niebla.
+  const TC = 7, terrainChunks = [];
+  {
+    const src = { position: tGeo.attributes.position, normal: tGeo.attributes.normal, uv: tGeo.attributes.uv, color: tGeo.attributes.color, aMix: tGeo.attributes.aMix };
+    for (let cz = 0; cz < TC; cz++) for (let cx = 0; cx < TC; cx++) {
+      const x0 = Math.round((cx * SEG) / TC), x1 = Math.round(((cx + 1) * SEG) / TC), z0 = Math.round((cz * SEG) / TC), z1 = Math.round(((cz + 1) * SEG) / TC);
+      const w = x1 - x0 + 1, h = z1 - z0 + 1, g = new THREE.BufferGeometry();
+      for (const name in src) {
+        const a = src[name], n = a.itemSize, out = new Float32Array(w * h * n);
+        for (let j = 0; j < h; j++) out.set(a.array.subarray(((z0 + j) * (SEG + 1) + x0) * n, ((z0 + j) * (SEG + 1) + x1 + 1) * n), j * w * n);
+        g.setAttribute(name, new THREE.BufferAttribute(out, n));
+      }
+      const idx = new (w * h > 65535 ? Uint32Array : Uint16Array)((w - 1) * (h - 1) * 6);
+      let k = 0;
+      for (let j = 0; j < h - 1; j++) for (let i = 0; i < w - 1; i++) {
+        const a = j * w + i, b = a + w;
+        idx[k++] = a; idx[k++] = b; idx[k++] = a + 1; idx[k++] = b; idx[k++] = b + 1; idx[k++] = a + 1;
+      }
+      g.setIndex(new THREE.BufferAttribute(idx, 1));
+      g.computeBoundingSphere();
+      const m = new THREE.Mesh(g, terrainMat);
+      m.receiveShadow = shadows; m.matrixAutoUpdate = false;
+      scene.add(m);
+      terrainChunks.push({ m, x: g.boundingSphere.center.x, z: g.boundingSphere.center.z, r: g.boundingSphere.radius });
+    }
+    tGeo.dispose();
+  }
 
   // ---------- Agua: laguna y arroyo ----------
   const waterMat = createWaterMaterial();
@@ -140,7 +166,7 @@ export function createWorld(scene, tex, Q) {
     rp.setXYZ(i, x * k, y * k * 0.75, z * k);
   }
   rockGeo.computeVertexNormals();
-  const rockMat = new THREE.MeshLambertMaterial({ map: tex.rock.map, normalMap: tex.rock.normalMap });
+  const rockMat = new THREE.MeshLambertMaterial({ map: tex.rock.map, normalMap: nm(tex.rock.normalMap) });
   const ROCKS = 260;
   const rocks = new THREE.InstancedMesh(rockGeo, rockMat, ROCKS);
   for (let i = 0; i < ROCKS; i++) {
@@ -154,10 +180,10 @@ export function createWorld(scene, tex, Q) {
     rocks.setMatrixAt(i, dummy.matrix);
     if (big) addSolid(x, z, s * 0.85);
   }
-  rocks.frustumCulled = false; rocks.castShadow = shadows; rocks.receiveShadow = shadows;
+  rocks.frustumCulled = false; rocks.castShadow = shadows; rocks.receiveShadow = shadows; rocks.matrixAutoUpdate = false;
   scene.add(rocks);
 
-  const barkMat = new THREE.MeshLambertMaterial({ map: tex.bark.map, normalMap: tex.bark.normalMap });
+  const barkMat = new THREE.MeshLambertMaterial({ map: tex.bark.map, normalMap: nm(tex.bark.normalMap) });
   const woodMat = new THREE.MeshLambertMaterial({ map: tex.bark.map, color: 0xd8c0a0 });
   const stumpGeo = new Builder()
     .add(new THREE.CylinderGeometry(0.3, 0.42, 0.55, 9, 1, true).translate(0, 0.27, 0))
@@ -172,12 +198,13 @@ export function createWorld(scene, tex, Q) {
     stumps.setMatrixAt(i, dummy.matrix);
     addSolid(x, z, 0.4 * s);
   }
-  stumps.frustumCulled = false; stumps.castShadow = shadows; stumps.receiveShadow = shadows;
+  stumps.frustumCulled = false; stumps.castShadow = shadows; stumps.receiveShadow = shadows; stumps.matrixAutoUpdate = false;
   scene.add(stumps);
 
   // ---------- Sotobosque que sigue al jugador ----------
   const cover = (min, wetOk) => (x, z, h) => {
     if (h < min || Math.abs(x) > S / 2 || Math.abs(z) > S / 2 || pathDist(x, z, 1.4) < 1.4) return null;
+    if (lineDist(ROAD, x, z, 3.2)) return null;   // nada crece sobre el asfalto
     const wd = waterDepth(x, z);
     if (wd > (wetOk ? 0 : -0.5)) return null;
     return vnoise(x * 0.09, z * 0.09 + 20) < 0.24 ? null : heightAt(x, z);
@@ -212,7 +239,7 @@ export function createWorld(scene, tex, Q) {
   shrubs.mesh.castShadow = shadows;
 
   // ---------- Objetos con los que se interactúa ----------
-  const items = [];
+  const items = [], itemGrid = new Map(), ICELL = 8, nearList = [];
   const spot = (range, ok = dry, minSpawn = 3) => {
     for (let n = 0; n < 40; n++) {
       const x = rand(-range, range), z = rand(-range, range);
@@ -224,8 +251,13 @@ export function createWorld(scene, tex, Q) {
     mesh.position.x = x; mesh.position.z = z;
     if (extra.y === undefined) mesh.position.y = heightAt(x, z) + (extra.lift || 0);
     scene.add(mesh);
+    mesh.updateMatrix(); mesh.matrixAutoUpdate = false;   // no se mueven: la matriz se calcula una sola vez
+    mesh.traverse((o) => { if (o !== mesh) { o.updateMatrix(); o.matrixAutoUpdate = false; } });
     const it = { type, x, z, mesh, alive: true, ...extra };
     items.push(it);
+    const k = Math.floor(x / ICELL) + ',' + Math.floor(z / ICELL);
+    if (!itemGrid.has(k)) itemGrid.set(k, []);
+    itemGrid.get(k).push(it);
     return it;
   };
   const far = S / 2 - 10;
@@ -344,14 +376,39 @@ export function createWorld(scene, tex, Q) {
       scene.add(l);
     }
   };
-  { const p = PATHS[0].pts[7]; campAt(p.x + 3, p.z - 2.5); }
-  for (let i = 0; i < 3; i++) { const p = spot(far, (x, z) => dry(x, z) && Math.hypot(x, z) > 70); if (p) campAt(p.x, p.z); }
+  // Cuatro campamentos, siempre en los mismos lugares, siguiendo los recorridos: así la historia se puede encontrar.
+  for (const [line, i, ox, oz] of [[PATHS[0], 7, 3, -2.5], [STREAM, 1, 6, -4], [PATHS[2], 14, -3.5, 2], [PATHS[1], 15, 3, 3]]) {
+    const p = line.pts[i]; campAt(p.x + ox, p.z + oz);
+  }
+
+  // La ruta: una cinta de asfalto gastado con postes al costado.
+  {
+    const pos = [], idx = [], uv = [], P = ROAD.pts;
+    for (let i = 0; i < P.length; i++) {
+      const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz);
+      for (const sd of [-1, 1]) { const x = P[i].x - (dz / l) * 2.6 * sd, z = P[i].z + (dx / l) * 2.6 * sd; pos.push(x, heightAt(x, z) + 0.07, z); uv.push(sd < 0 ? 0 : 1, i * 1.2); }
+      if (i) { const k = (i - 1) * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
+      if (i % 3 === 0) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1, 0.12).translate(0, 0.5, 0), new THREE.MeshLambertMaterial({ color: 0xb8b6ae }));
+        const x = P[i].x + (dz / l) * 3.3, z = P[i].z - (dx / l) * 3.3;
+        post.position.set(x, heightAt(x, z), z); post.updateMatrix(); post.matrixAutoUpdate = false;
+        scene.add(post);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx); g.computeVertexNormals();
+    const road = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: tex.rock.map, color: 0x77777a }));
+    road.receiveShadow = shadows; road.matrixAutoUpdate = false;
+    scene.add(road);
+  }
 
   // ---------- Luces ----------
   const hemi = new THREE.HemisphereLight(0xbfd3e6, 0x3a3426, 1);
   const sun = new THREE.DirectionalLight(0xfff0dd, 2);
   if (shadows) {
     sun.castShadow = true;
+    sun.shadow.autoUpdate = false;
     sun.shadow.mapSize.set(Q.shadow, Q.shadow);
     const c = sun.shadow.camera;
     c.left = c.bottom = -Q.shadowR; c.right = c.top = Q.shadowR; c.near = 1; c.far = 220;
@@ -362,6 +419,7 @@ export function createWorld(scene, tex, Q) {
   const fireLight = new THREE.PointLight(0xff8a3c, 0, 24, 1.5);
   if (Q.fireShadow) {
     fireLight.castShadow = true;
+    fireLight.shadow.autoUpdate = false;
     fireLight.shadow.mapSize.set(512, 512);
     fireLight.shadow.camera.near = 0.3; fireLight.shadow.camera.far = 24;
     fireLight.shadow.bias = -0.004;
@@ -448,9 +506,23 @@ export function createWorld(scene, tex, Q) {
     cairns.push(g);
   }
 
+  let slowT = 1, shadowT = 1, fireShadowT = 1;
+  const lastDir = new THREE.Vector3(), lastSnap = new THREE.Vector3(1e9, 0, 0);
   const world = {
     items, fires, shelters, cairns, camps, day: 1, fireLight, buildFire, buildShelter, addCairn, env,
     sheltered: (p) => nearShelter(p.x, p.z, 1.7),
+    // Distancia al asfalto (hasta 30 m).
+    roadDist(p) { const h = lineDist(ROAD, p.x, p.z, 30); return h ? h.d : 30; },
+    // Objetos en las celdas alrededor de un punto (para no recorrer los 600 del mapa).
+    itemsNear(x, z) {
+      nearList.length = 0;
+      const cx = Math.floor(x / ICELL), cz = Math.floor(z / ICELL);
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+        const l = itemGrid.get((cx + i) + ',' + (cz + j));
+        if (l) for (const it of l) nearList.push(it);
+      }
+      return nearList;
+    },
     setDetail(f) { for (const s of [grass, carpet, ferns, leafy, shrubs]) s.setDetail(f); },
 
     // Punto de agua más cercano (para el sonido): la laguna o el arroyo.
@@ -511,6 +583,10 @@ export function createWorld(scene, tex, Q) {
       snap.set(Math.round(p.x / 4) * 4, 0, Math.round(p.z / 4) * 4);
       sun.target.position.copy(snap);
       sun.position.copy(snap).addScaledVector(env.lightDir, 110);
+      // El mapa de sombras del sol se rehace solo si te moviste de zona, si el sol giró, o cada tanto.
+      if (shadows && ((shadowT += dt) > 1.5 || !snap.equals(lastSnap) || lastDir.distanceToSquared(env.lightDir) > 1e-5)) {
+        sun.shadow.needsUpdate = true; shadowT = 0; lastSnap.copy(snap); lastDir.copy(env.lightDir);
+      }
 
       hemi.intensity = lerp(0.13, 1.2, day) * (1 - wx.cloud * 0.35) + wx.flash * 1.5;
       hemi.color.lerpColors(C.hemiN, C.hemiD, day);
@@ -540,9 +616,17 @@ export function createWorld(scene, tex, Q) {
       forest.cull(p.x, p.z, env.fogRange);
       grass.update(p.x, p.z); carpet.update(p.x, p.z); ferns.update(p.x, p.z); leafy.update(p.x, p.z); shrubs.update(p.x, p.z);
 
-      for (const it of items) {
-        if (it.alive) it.mesh.visible = Math.abs(it.x - p.x) + Math.abs(it.z - p.z) < env.fogRange;
-        if (it.full === false && (it.regrow -= dt) <= 0) { it.full = true; (it.part || it.mesh).visible = true; if (!it.part) it.mesh.scale.multiplyScalar(2); }
+      // Visibilidad y rebrote se revisan unas pocas veces por segundo, no en cada cuadro.
+      if ((slowT += dt) > 0.3) {
+        for (const it of items) {
+          if (it.alive) it.mesh.visible = Math.abs(it.x - p.x) + Math.abs(it.z - p.z) < env.fogRange;
+          if (it.full === false && (it.regrow -= slowT) <= 0) {
+            it.full = true; (it.part || it.mesh).visible = true;
+            if (!it.part) { it.mesh.scale.multiplyScalar(2); it.mesh.updateMatrix(); }
+          }
+        }
+        for (const c of terrainChunks) c.m.visible = Math.hypot(c.x - p.x, c.z - p.z) < env.fogRange * 1.15 + c.r;
+        slowT = 0;
       }
 
       // Fogatas: consumo (más rápido bajo la lluvia sin techo), brasas, y la "mentira" de verla apagada.
@@ -561,6 +645,7 @@ export function createWorld(scene, tex, Q) {
         fireLight.position.set(lightFire.x, lightFire.y + 0.7, lightFire.z);
         fireLight.intensity = 30 * k * (0.85 + Math.sin(t * 11) * 0.06 + Math.random() * 0.14);
         env.fire = { x: lightFire.x, y: lightFire.y, z: lightFire.z, k };
+        if (Q.fireShadow && (fireShadowT += dt) > 0.4) { fireLight.shadow.needsUpdate = true; fireShadowT = 0; }
       } else { fireLight.intensity = 0; env.fire = null; }
     },
   };

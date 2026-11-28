@@ -3,7 +3,7 @@ import { createWorld, heightAt, waterDepth } from './world.js';
 import { GameAudio } from './audio.js';
 import { Mind } from './mind.js';
 import { pickQuality, saveQuality } from './quality.js';
-import { loadTextures } from './textures.js';
+import { loadTextures, ATLAS } from './textures.js';
 import { createFireFX, createPost, createRain, createFireflies, createFootprints } from './fx.js';
 import { U } from './vegetation.js';
 import { Weather } from './weather.js';
@@ -46,7 +46,7 @@ const fireFX = createFireFX(scene, tex.dot, Q.particles);
 const rain = createRain(scene, Q.rain);
 const flies = createFireflies(scene, tex.dot, Q.flies);
 const prints = createFootprints(scene, tex.dot);
-const hands = createHands(camera, Q);
+const hands = createHands(camera, Q, tex, ATLAS);
 const post = Q.post ? createPost(renderer, scene, camera, Q) : null;
 if (post) { post.uniforms.uExposure.value = 1.15; $('vignette').hidden = true; }
 
@@ -93,7 +93,7 @@ function msg(text) {
 }
 
 // ---------- Estado ----------
-const audio = new GameAudio();
+const audio = new GameAudio(Q.hrtf);
 const surv = new Survival(msg);
 const weather = new Weather(params.get('clima'));
 weather.onThunder = (far) => audio.thunder(far);
@@ -110,7 +110,7 @@ if (params.has('cordura')) game.stats.sanity = +params.get('cordura');
 if (params.has('hora')) game.time = +params.get('hora');
 if (params.has('palos')) { surv.inv.palo = +params.get('palos'); surv.inv.yesca = 3; surv.inv.hoja = 6; }
 const mind = game.mind = new Mind(game);
-window.__game = game;
+window.__game = game; game.hands = hands;
 game.step = (n) => { for (let i = 0; i < n && game.running; i++) update(0.05); };   // para pruebas
 
 const { player, stats } = game;
@@ -123,7 +123,7 @@ let breathT = 2, waterT = 0, water = null, leechWarn = 0;
 const keys = new Set();
 const input = { x: 0, y: 0 };
 let locked = false, everLocked = false, dragging = false;
-const KEYMAP = { KeyE: 'use', KeyG: 'alt', KeyH: 'boil', KeyQ: 'fire', KeyT: 'shelter', KeyR: 'sleep', KeyF: 'light', KeyB: 'body', KeyV: 'sip' };
+const KEYMAP = { KeyN: 'notes', KeyE: 'use', KeyG: 'alt', KeyH: 'boil', KeyQ: 'fire', KeyT: 'shelter', KeyR: 'sleep', KeyF: 'light', KeyB: 'body', KeyV: 'sip' };
 
 addEventListener('keydown', (e) => {
   keys.add(e.code);
@@ -237,19 +237,21 @@ function renderActions() {
 for (const b of document.querySelectorAll('#quick button')) b.addEventListener('click', () => doAction(b.dataset.a));
 
 // Acción que lleva tiempo: hay que quedarse quieto hasta que termine.
-function startBusy(label, dur, done) {
+function startBusy(label, dur, done, holding = null) {
   game.busy = { label, t: 0, dur, done, x: player.pos.x, z: player.pos.z };
+  hands.work(dur, holding);
   $('progress').hidden = false; $('progress').firstChild.textContent = label;
 }
 function stopBusy(finished) {
   const b = game.busy;
   game.busy = null; $('progress').hidden = true; actionSig = '';
+  hands.stop();
   if (finished) b.done(); else msg('Te moviste y lo dejaste a medias.');
 }
 
 function lightFire(f) {
   if (inv.yesca < 1) { msg('Necesitás yesca: pasto seco, del amarillento.'); return; }
-  audio.strike(); hands.reach();
+  audio.strike();
   startBusy('Encendiendo…', 3.5, () => {
     inv.yesca--;
     const exposed = weather.rain > 0.1 && !f.roofed;
@@ -261,7 +263,8 @@ function lightFire(f) {
 
 function doAction(id) {
   if (game.sleeping || !game.running) return;
-  if (id === 'body') return toggleBody();
+  if (id === 'body') { if (game.notesOpen) toggleNotes(); return toggleBody(); }
+  if (id === 'notes') { if (game.bodyOpen && !game.notesOpen) toggleBody(); return toggleNotes(); }
   if (id === 'run') { sprintToggle = !sprintToggle; $('q-run').classList.toggle('on', sprintToggle); return; }
   if (id === 'light') {
     if (!game.lightOn && game.battery <= 0 && inv.pila < 1) { msg('La linterna no tiene pilas.'); return; }
@@ -298,7 +301,7 @@ function doAction(id) {
   }
   if (id === 'sip') {
     if (surv.can !== 'sucia' && surv.can !== 'limpia') return;
-    surv.drink(40, surv.can === 'limpia'); surv.can = 'vacia'; audio.drink();
+    surv.drink(40, surv.can === 'limpia'); surv.can = 'vacia'; audio.drink(); hands.drink('can');
     return;
   }
   if (!target) return;
@@ -307,36 +310,35 @@ function doAction(id) {
   if (target.type === 'fire') {
     const f = target.fire;
     if (id === 'use' && f.fuel <= 0) return lightFire(f);
-    if (id === 'use' && inv.palo > 0) { inv.palo--; f.fuel = Math.min(600, f.fuel + 45); f.fake = false; audio.pickup(); }
-    if (id === 'alt' && inv.lena > 0 && f.fuel > 0) { inv.lena--; f.fuel = Math.min(600, f.fuel + 160); f.fake = false; audio.pickup(); }
-    if (id === 'boil' && surv.can === 'sucia' && f.fuel > 0) startBusy('Hirviendo el agua…', 8, () => { surv.can = 'limpia'; msg('El agua hirvió. Ya se puede tomar.'); });
+    if (id === 'use' && inv.palo > 0) { inv.palo--; f.fuel = Math.min(600, f.fuel + 45); f.fake = false; audio.pickup(); hands.take('stick'); }
+    if (id === 'alt' && inv.lena > 0 && f.fuel > 0) { inv.lena--; f.fuel = Math.min(600, f.fuel + 160); f.fake = false; audio.pickup(); hands.take('log'); }
+    if (id === 'boil' && surv.can === 'sucia' && f.fuel > 0) startBusy('Hirviendo el agua…', 8, () => { surv.can = 'limpia'; msg('El agua hirvió. Ya se puede tomar.'); }, 'can');
     return;
   }
   if (target.type === 'water') {
-    if (id === 'use') { surv.drink(35, false); audio.drink(); hands.reach(); }
-    if (id === 'alt' && surv.can && surv.can !== 'limpia') { surv.can = 'sucia'; audio.drink(); msg('Llenaste la lata. Hervila antes de tomar.'); }
+    if (id === 'use') { surv.drink(35, false); audio.drink(); hands.drink(null); }
+    if (id === 'alt' && surv.can && surv.can !== 'limpia') { surv.can = 'sucia'; audio.drink(); hands.take('can'); msg('Llenaste la lata. Hervila antes de tomar.'); }
     return;
   }
   if (id !== 'use') return;
-  hands.reach();
-  const take = (k, n = 1) => { if (!surv.add(k, n)) return false; it.alive = false; it.mesh.visible = false; audio.pickup(); return true; };
+  const take = (k, held, n = 1) => { if (!surv.add(k, n)) return false; it.alive = false; it.mesh.visible = false; audio.pickup(); hands.take(held); return true; };
   switch (target.type) {
-    case 'stick': take('palo'); break;
-    case 'tinder': take('yesca'); break;
-    case 'herb': take('hierba'); break;
+    case 'stick': take('palo', 'stick'); break;
+    case 'tinder': take('yesca', 'tinder'); break;
+    case 'herb': take('hierba', 'herb'); break;
     case 'leaf':
       if (!surv.add('hoja', 3)) break;
-      it.full = false; it.regrow = HOUR * 20; it.mesh.scale.multiplyScalar(0.5); audio.pickup();
+      it.full = false; it.regrow = HOUR * 20; it.mesh.scale.multiplyScalar(0.5); it.mesh.updateMatrix(); audio.pickup(); hands.take('leaf');
       break;
     case 'log':
       if (it.left <= 0) { msg('A este tronco no le queda leña suelta.'); break; }
       if (!surv.add('lena')) break;
-      it.left--; audio.pickup();
+      it.left--; audio.pickup(); hands.take('log');
       if (Math.random() < 0.12) { surv.hurt('cut', false); msg('Te clavaste una astilla en el brazo.'); }
       break;
     case 'can':
       if (surv.can) { msg('Ya tenés una lata.'); break; }
-      surv.can = 'vacia'; it.alive = false; it.mesh.visible = false; audio.pickup();
+      surv.can = 'vacia'; it.alive = false; it.mesh.visible = false; audio.pickup(); hands.take('can');
       msg('Una lata vieja. Sirve para juntar agua y hervirla.');
       break;
     case 'pack':
@@ -344,21 +346,53 @@ function doAction(id) {
         it.alive = false; it.mesh.visible = false;
         surv.add('pila'); surv.add('hoja', 2);
         stats.sanity = clamp(stats.sanity - 4);
-        msg('Pilas y poco más. Quien la dejó no volvió a buscarla.');
+        hands.take('battery');
+        findNote();
       });
       break;
     case 'bush':
       it.full = false; it.part.visible = false; it.regrow = HOUR * 30;
-      surv.eat(20, it.toxic); stats.thirst = clamp(stats.thirst + 3); audio.eat();
+      surv.eat(20, it.toxic); stats.thirst = clamp(stats.thirst + 3); audio.eat(); hands.eat('berry');
       if (it.toxic) msg('Estas bayas eran más oscuras. Tienen un gusto amargo.');
       break;
     case 'mushroom':
       it.alive = false; it.mesh.visible = false;
-      surv.eat(13, it.toxic); audio.eat();
+      surv.eat(13, it.toxic); audio.eat(); hands.eat('mushroom');
       if (it.toxic) msg('Tenían pintas claras en el sombrero. Saben raro.');
       break;
   }
 }
+
+// ---------- Notas: lo que dejó escrito quien estuvo antes ----------
+const NOTES = [
+  'Día 2. Perdí el sendero ayer a la tarde. Armé un fuego con pasto seco y me quedé al lado. De noche escuché pasos que frenaban cuando yo frenaba. Era el eco. Tiene que ser el eco.',
+  'Día 5. El agua me cayó mal hasta que empecé a hervirla en la lata. Las bayas oscuras, no. Los hongos con pintas, no. Anoche alguien apiló piedras junto al fuego. No hay nadie más acá. Las apilé yo y no me acuerdo.',
+  'Día 9. Ya no duermo sin fuego. Con el fuego prendido el bosque se calla. Encontré marcas mías en árboles que no conozco. Dejo la mochila: pesa demasiado. Voy a volver por ella.',
+  'Último. Desde la loma vi la ruta. Está al final del sendero largo, el que se aleja de la laguna hacia donde se pone el sol. Nunca hubo nadie siguiéndome. Era yo, sin dormir y sin comer. Si leés esto: comé, dormí, y caminá de día.',
+];
+game.notes = []; game.notesOpen = false;
+let notePage = 0;
+function drawNotes() {
+  const n = game.notes.length;
+  $('note-text').textContent = n ? game.notes[notePage] : 'Todavía no encontraste nada escrito.';
+  $('note-nav').hidden = n < 2;
+  $('note-count').textContent = `${notePage + 1} / ${n}`;
+}
+function toggleNotes(page) {
+  game.notesOpen = !game.notesOpen; game.bodyOpen = game.notesOpen;   // bodyOpen = hay un panel abierto
+  $('notes').hidden = !game.notesOpen;
+  if (game.notesOpen) { notePage = page ?? Math.max(0, game.notes.length - 1); drawNotes(); if (document.exitPointerLock && locked) document.exitPointerLock(); }
+  else lockPointer();
+}
+function findNote() {
+  const text = NOTES[game.notes.length];
+  if (!text) { msg('La mochila está vacía.'); return; }
+  game.notes.push(text);
+  toggleNotes(game.notes.length - 1);
+}
+$('notes-close').onclick = () => toggleNotes();
+$('note-prev').onclick = () => { notePage = Math.max(0, notePage - 1); drawNotes(); };
+$('note-next').onclick = () => { notePage = Math.min(game.notes.length - 1, notePage + 1); drawNotes(); };
 
 function toggleBody() {
   game.bodyOpen = !game.bodyOpen;
@@ -468,6 +502,9 @@ function update(dt) {
 
   world.update(game.time, dt, player.pos, tSec, weather);
   const night = 1 - world.day, env = world.env;
+  // El plano lejano acompaña a la niebla: lo que ya no se ve tampoco se procesa.
+  const far = Math.min(Q.far, env.fogRange * 1.3 + 25);
+  if (Math.abs(far - camera.far) > 6) { camera.far = far; camera.updateProjectionMatrix(); }
   U.sunV.value.copy(env.lightDir).transformDirection(camera.matrixWorldInverse);
   U.sunC.value.copy(env.lightCol).multiplyScalar(env.lightPow * 0.5);
 
@@ -490,6 +527,7 @@ function update(dt) {
   const byFire = !!(fireNear && fireNear.dist < 7 && !fireNear.fire.fake);
   surv.update(dt, { day: world.day, cloud: weather.cloud, rain: weather.rain, byFire, wading, sheltered, moving, sprint, lightOn: game.lightOn });
   if (stats.health <= 0) return die();
+  if (world.roadDist(player.pos) < 2.4) return escape();
   // Tropezar corriendo a oscuras, y sanguijuelas en el agua
   if (sprint && night > 0.6 && !game.lightOn && Math.random() < dt * 0.03) {
     surv.hurt('cut', true); stats.stamina = clamp(stats.stamina - 35);
@@ -510,7 +548,7 @@ function update(dt) {
     best = d; target = t;
   };
   for (const f of world.fires) consider(f.x, f.z, { type: 'fire', fire: f });
-  for (const it of world.items) {
+  for (const it of world.itemsNear(player.pos.x, player.pos.z)) {
     if (!it.alive || it.full === false) continue;
     if (Math.abs(it.x - player.pos.x) > 7 || Math.abs(it.z - player.pos.z) > 7) continue;
     if (it.len) {   // tronco: el punto más cercano a lo largo
@@ -563,10 +601,9 @@ $('gauges').innerHTML = GAUGES.map(([k, name, c, icon]) =>
   `<div class="g" data-k="${k}" style="--c:${c}" title="${name}"><svg viewBox="0 0 44 44"><circle class="bg" cx="22" cy="22" r="19"/><circle class="val" cx="22" cy="22" r="19"/><g class="ic">${icon}</g></svg></div>`).join('');
 const gaugeEls = [...document.querySelectorAll('.g')].map((el) => ({ el, k: el.dataset.k, val: el.querySelector('.val') }));
 
-let hudT = 0, warned = {}, invSig = '', statusSig = '';
+let hudT = 0, actT = 0, warned = {}, invSig = '', statusSig = '';
 function hud(dt) {
-  renderActions();
-  $('cross').classList.toggle('hot', !!target);
+  if ((actT -= dt) <= 0) { actT = 0.1; renderActions(); $('cross').classList.toggle('hot', !!target); }
   if ((hudT -= dt) > 0) return;
   hudT = 0.2;
   for (const g of gaugeEls) {
@@ -594,6 +631,9 @@ function hud(dt) {
   $('q-light').classList.toggle('on', game.lightOn);
   $('q-light').classList.toggle('weak', game.battery < 20);
   $('q-body').classList.toggle('alert', surv.wounds.some((w) => !w.bandaged));
+  const nn = game.notes.length;
+  $('goal').textContent = nn === 0 ? 'Alguien acampó acá antes. Buscá sus cosas.' : nn < NOTES.length ? `Notas ${nn} de ${NOTES.length}` : 'La ruta: al final del sendero largo, hacia el poniente.';
+  $('q-notes').dataset.n = nn || '';
   $('vignette').style.opacity = clamp((65 - stats.sanity) / 65, 0, 1).toFixed(2);
   if (game.bodyOpen && surv.dirty) drawBody();
   const warn = (k, text) => {
@@ -616,7 +656,22 @@ function die() {
   $('start').textContent = 'Volver a intentar';
   $('start').onclick = () => location.reload();
   $('overlay').hidden = false;
-  for (const id of ['hud', 'actions', 'cross', 'quick', 'body', 'progress']) $(id).hidden = true;
+  for (const id of ['hud', 'actions', 'cross', 'quick', 'body', 'notes', 'progress']) $(id).hidden = true;
+}
+
+function escape() {
+  game.running = false;
+  if (document.exitPointerLock) document.exitPointerLock();
+  const hours = Math.floor(game.alive / HOUR), nn = game.notes.length;
+  document.querySelector('.over').textContent = 'Saliste del bosque';
+  $('ov-text').textContent = `Pisás el asfalto. A lo lejos, dos faros. Aguantaste ${Math.floor(hours / 24)} día(s) y ${hours % 24} hora(s), y leíste ${nn} de ${NOTES.length} notas. `
+    + (nn === NOTES.length ? 'Sabés que él nunca llegó hasta acá.' : 'Nunca vas a saber del todo quién estuvo antes.');
+  $('ov-help').hidden = true;
+  for (const el of document.querySelectorAll('.hint')) el.hidden = true;
+  $('start').textContent = 'Volver a jugar';
+  $('start').onclick = () => location.reload();
+  $('overlay').hidden = false;
+  for (const id of ['hud', 'actions', 'cross', 'quick', 'body', 'notes', 'progress']) $(id).hidden = true;
 }
 
 function setPaused(p) {
@@ -648,12 +703,18 @@ $('start').onclick = () => {
   lockPointer();
 };
 
-let last = performance.now();
+let last = performance.now(), idleFrames = 0;
+THREE.DefaultLoadingManager.onLoad = () => { idleFrames = 0; };   // al terminar de cargar texturas, redibuja el fondo del menú
+addEventListener('resize', () => { idleFrames = 0; });
 function frame(now) {
   requestAnimationFrame(frame);
   const raw = (now - last) / 1000, dt = Math.min(0.05, raw);
   last = now;
-  if (game.running && !game.paused && !game.sleeping) { update(dt); if (raw < 0.5) adaptResolution(raw); }
+  const live = game.running && !game.paused && !game.sleeping;
+  if (live) { update(dt); if (raw < 0.5) adaptResolution(raw); }
+  // En pausa, en el menú o con la pestaña oculta no se vuelve a dibujar: ahorra batería.
+  if (document.hidden || (!live && idleFrames++ > 2)) return;
+  if (live) idleFrames = 0;
   if (post) post.composer.render(); else renderer.render(scene, camera);
 }
 // Primer cuadro detrás del menú.

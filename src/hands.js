@@ -112,13 +112,30 @@ function buildArm(s, M) {
     hand.add(holder);
     root.traverse((o) => {
       if (!o.isSkinnedMesh) return;
-      // Yemas y nudillos algo más rojizos, según el hueso que mueve cada vértice.
+      // Tonos de piel pintados por vértice: palma más clara, yemas rosadas, uñas pálidas, nudillos más oscuros.
       const g = o.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, names = o.skeleton.bones.map((bn) => bn.name);
-      const col = new Float32Array(si.count * 3);
+      const pos = g.attributes.position, nor = g.attributes.normal, col = new Float32Array(si.count * 3);
+      const vp = new THREE.Vector3(), vn = new THREE.Vector3(), nm3 = new THREE.Matrix3().getNormalMatrix(o.matrixWorld);
+      const ends = {}, knuckles = FINGERS.map((f) => wp(`${f}-finger-phalanx-proximal`));
+      for (const f of [...FINGERS.map((x) => x + '-finger'), 'thumb']) ends[f] = { d: wp(`${f}-phalanx-distal`), t: wp(`${f}-tip`) };
       for (let i = 0; i < si.count; i++) {
-        let tip = 0;
-        for (let k = 0; k < 4; k++) { const n = names[si.getComponent(i, k)] || ''; if (n.includes('distal') || n.includes('tip')) tip += sw.getComponent(i, k); }
-        col[i * 3] = 1 + tip * 0.06; col[i * 3 + 1] = 1 - tip * 0.1; col[i * 3 + 2] = 1 - tip * 0.1;
+        vp.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld); vn.fromBufferAttribute(nor, i).applyMatrix3(nm3).normalize();
+        let tip = 0, who = '';
+        for (let k = 0; k < 4; k++) {
+          const n = names[si.getComponent(i, k)] || '', w = sw.getComponent(i, k);
+          if (n.includes('distal') || n.includes('tip')) { tip += w; if (w > 0.3) who = n.replace(/-(phalanx-distal|tip)$/, ''); }
+        }
+        const palmSide = Math.max(0, vn.dot(palm)), back = Math.max(0, -vn.dot(palm));
+        let r = 1 + palmSide * 0.1 + tip * 0.05, gg = 1 + palmSide * 0.03 - tip * 0.07, b = 1 + palmSide * 0.02 - tip * 0.07;
+        for (const kn of knuckles) { const d = vp.distanceTo(kn); if (d < 0.016 && back > 0.3) { const q = (1 - d / 0.016) * 0.14; r -= q * 0.6; gg -= q; b -= q; } }
+        const e = ends[who];
+        if (e && tip > 0.5) {   // uña: cara de arriba de la última falange
+          const dir = e.t.clone().sub(e.d), len = dir.length(); dir.normalize();
+          const along = vp.clone().sub(e.d).dot(dir) / len;
+          const up = who === 'thumb' ? vn.dot(e.d.clone().sub(center).normalize()) : back;
+          if (along > 0.3 && up > 0.72) { r = 1.2; gg = 1.1; b = 1.08; }
+        }
+        col[i * 3] = r; col[i * 3 + 1] = gg; col[i * 3 + 2] = b;
       }
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
       o.material = M.hand; o.frustumCulled = false; o.castShadow = false;
@@ -153,11 +170,23 @@ function buildArm(s, M) {
     const center = cents.reduce((a, b) => a.add(b.clone()), new THREE.Vector3()).multiplyScalar(0.25);
     return { center, axis: cents[3].clone().sub(cents[0]).normalize(), radius: radius / 4 - 0.0085 };   // menos medio dedo de grosor
   };
-  const api = { arm, hand, setPose, gripCavity, onReady: null };
+  // Cuánto cerrar los dedos para envolver algo de cierto radio, y dónde queda ese algo.
+  const fitGrip = (radius, thumbPose) => {
+    const base = [1.25, 1.5, 0.85];
+    let best = null;
+    for (let k = 0.3; k <= 1.3; k += 0.025) {
+      const curl = base.map((c) => c * k);
+      setPose(curl, 0, thumbPose);
+      const cav = gripCavity(), err = Math.abs(cav.radius - radius);
+      if (!best || err < best.err) best = { err, curl, center: cav.center, axis: cav.axis };
+    }
+    return best;
+  };
+  const api = { arm, hand, setPose, gripCavity, fitGrip, onReady: null, ready: () => !!rig };
   return api;
 }
 
-export function createHands(camera, Q) {
+export function createHands(camera, Q, tex, ATLAS) {
   const std = Q.post;   // en calidad media y alta la piel tiene algo de brillo
   const M = {
     hand: std ? new THREE.MeshStandardMaterial({ color: 0xb98a6d, roughness: 0.66, metalness: 0, emissive: 0x120b08, vertexColors: true, bumpMap: pores(), bumpScale: 0.6 })
@@ -166,11 +195,12 @@ export function createHands(camera, Q) {
   };
   const R = buildArm(-1, M), L = buildArm(1, M);
   camera.add(R.arm, L.arm);
+  const lam = (o) => new THREE.MeshLambertMaterial(o);
 
   // Linterna: va atravesada en el puño derecho y sale por el lado del meñique.
   const torch = new THREE.Group();
-  const metal = new THREE.MeshLambertMaterial({ color: 0x3c4046, emissive: 0x08090a });
-  const cyl = (r0, r1, len, x) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, len, 14).rotateZ(-Math.PI / 2), metal); m.position.x = x; return m; };
+  const metal = lam({ color: 0x3c4046, emissive: 0x08090a });
+  const cyl = (r0, r1, len, x, mat = metal) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, len, 14).rotateZ(-Math.PI / 2), mat); m.position.x = x; return m; };
   torch.add(cyl(0.0165, 0.0165, 0.13, 0.02), cyl(0.027, 0.018, 0.04, 0.105), cyl(0.027, 0.027, 0.012, 0.131), cyl(0.0185, 0.0185, 0.012, -0.05));
   for (let i = 0; i < 4; i++) torch.add(cyl(0.0175, 0.0175, 0.004, -0.02 + i * 0.012));   // estrías del mango
   const lens = new THREE.Mesh(new THREE.CircleGeometry(0.023, 14).rotateY(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xfff4d0, fog: false }));
@@ -178,70 +208,120 @@ export function createHands(camera, Q) {
   torch.add(lens);
   R.hand.add(torch);
 
+  // Lo que puede llevar la mano izquierda. Cada cosa indica el grosor por donde se agarra.
+  const card = (rect, w, h) => {
+    const g = new THREE.PlaneGeometry(w, h), [u0, v0, u1, v1] = rect, uv = g.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + (u1 - u0) * uv.getX(i), v0 + (v1 - v0) * uv.getY(i));
+    return new THREE.Mesh(g, lam({ map: tex.atlas, alphaTest: 0.4, side: THREE.DoubleSide, color: 0xa0a890 }));
+  };
+  const wood = lam({ map: tex.bark.map, color: 0xd8c0a0 });
+  const group = (...ms) => { const g = new THREE.Group(); g.add(...ms); return g; };
+  const PROPS = {
+    stick: { r: 0.017, mesh: cyl(0.012, 0.015, 0.62, 0.1, wood) },
+    log: { r: 0.039, mesh: cyl(0.03, 0.033, 0.28, 0.02, lam({ map: tex.bark.map })) },
+    can: { r: 0.033, mesh: cyl(0.028, 0.028, 0.1, 0, lam({ color: 0x9aa0a3 })), upright: true },
+    battery: { r: 0.011, mesh: cyl(0.008, 0.008, 0.05, 0, lam({ color: 0x8a7a30 })) },
+    leaf: { r: 0.009, mesh: group(card(ATLAS.bigleaf, 0.24, 0.14)), flat: true, out: 0.13 },
+    tinder: { r: 0.012, mesh: group(card(ATLAS.dry, 0.22, 0.22)), flat: true },
+    herb: { r: 0.01, mesh: group(card(ATLAS.herb, 0.22, 0.24)), flat: true },
+    berry: { r: 0.012, mesh: group(...[0, 1, 2].map((i) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 6), lam({ color: 0xa8182c })); m.position.set(i * 0.016 - 0.016, (i % 2) * 0.012, 0); return m; })), flat: true },
+    mushroom: { r: 0.01, mesh: group(new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.008, 0.05, 6), lam({ color: 0xd8cdb4 })),
+      (() => { const c = new THREE.Mesh(new THREE.SphereGeometry(0.024, 9, 5, 0, 6.29, 0, 1.5).scale(1, 0.6, 1), lam({ color: 0x8a5a32 })); c.position.y = 0.022; return c; })()), flat: true },
+  };
+  for (const k in PROPS) { PROPS[k].mesh.visible = false; L.hand.add(PROPS[k].mesh); }
+
   // Orientaciones: columnas = hacia dónde apuntan los ejes X, Y, Z de la mano.
   const basis = (x, y, z) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x.normalize(), y.normalize(), z.normalize()));
   const euler = (x, y, z) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z));
-  // Puño con la linterna hacia adelante: antebrazo que sube desde abajo a la derecha, palma mirando a la izquierda.
   // Marco ortonormal a partir de hacia dónde apunta el eje X de la mano y, aproximadamente, el antebrazo (Z).
   const frame = (x, z) => { x.normalize(); z.addScaledVector(x, -z.dot(x)).normalize(); return basis(x, new THREE.Vector3().crossVectors(z, x), z); };
-  const grip = frame(V(-0.3, 0.22, -1), V(0.5, -0.86, -0.02));
+  const FIST = [1.25, 1.5, 0.85], THUMB = [0.1, 1.0, 0.55];
   const POSE = {
     hide: { p: V(0.3, -0.75, -0.25), q: euler(0.9, 0, 0), curl: [0.5, 0.6, 0.4], spread: 0.3, thumb: [0.5, 0.2, 0.3] },
-    torch: { p: V(0.2, -0.185, -0.4), q: grip, curl: [1.25, 1.5, 0.85], spread: 0, thumb: [0.1, 1.0, 0.55] },
+    // Puño con algo atravesado: antebrazo que sube desde abajo, palma hacia adentro.
+    torch: { p: V(0.2, -0.185, -0.4), q: frame(V(-0.3, 0.22, -1), V(0.5, -0.86, -0.02)), curl: FIST, spread: 0, thumb: THUMB },
+    hold: { p: V(0.19, -0.2, -0.4), q: frame(V(-0.45, 0.3, -1), V(0.45, -0.88, 0.05)), curl: FIST, spread: 0, thumb: THUMB },
+    mouth: { p: V(0.07, -0.17, -0.27), q: frame(V(-0.85, 0.35, -0.3), V(0.25, -0.8, 0.55)), curl: FIST, spread: 0, thumb: THUMB },
+    over: { p: V(0.1, -0.33, -0.5), q: frame(V(-0.3, 0.1, -1), V(0.5, -0.5, 0.7)), curl: FIST, spread: 0, thumb: THUMB },   // sobre el fuego
+    work: { p: V(0.12, -0.3, -0.42), q: euler(0.55, 0, -0.25), curl: [1.0, 1.2, 0.7], spread: 0, thumb: [0.2, 0.7, 0.4] },
+    cup: { p: V(0.05, -0.17, -0.22), q: euler(0.2, 0.5, -1.3), curl: [0.45, 0.5, 0.3], spread: 0, thumb: [0.2, 0.4, 0.2] },   // mano ahuecada a la boca
     warm: { p: V(0.17, -0.31, -0.45), q: euler(0.98, 0, -0.22), curl: [0.12, 0.22, 0.16], spread: 1, thumb: [0.75, 0.1, 0.15] },
-    fist: { p: V(0.17, -0.31, -0.45), q: euler(0.98, 0, -0.22), curl: [1.25, 1.5, 0.85], spread: 0, thumb: [0.15, 0.95, 0.75] },
     reach: { p: V(0.13, -0.3, -0.52), q: euler(0.2, 0.15, -0.25), curl: [0.45, 0.5, 0.35], spread: 0.7, thumb: [0.7, 0.25, 0.3] },
-  };
-  // Cuando carga la mano derecha: se busca cuánto cerrar los dedos para que el hueco tenga justo el
-  // grosor del mango, y se encaja la linterna en ese hueco, apoyada en la palma.
-  const HANDLE = 0.0165;
-  R.onReady = () => {
-    const base = [1.25, 1.5, 0.85];
-    let best = null;
-    for (let k = 0.55; k <= 1.25; k += 0.025) {
-      const curl = base.map((c) => c * k);
-      R.setPose(curl, 0, POSE.torch.thumb);
-      const cav = R.gripCavity();
-      const err = Math.abs(cav.radius - HANDLE);
-      if (!best || err < best.err) best = { err, curl, cav };
-    }
-    POSE.torch.curl = best.curl; POSE.fist.curl = best.curl;
-    torch.quaternion.setFromUnitVectors(V(1, 0, 0), best.cav.axis);
-    torch.position.copy(best.cav.center).addScaledVector(best.cav.axis, -0.02);
+    fist: { p: V(0.17, -0.31, -0.45), q: euler(0.98, 0, -0.22), curl: FIST, spread: 0, thumb: THUMB },
   };
   const mirror = (pose) => ({ ...pose, p: V(-pose.p.x, pose.p.y, pose.p.z), q: new THREE.Quaternion(pose.q.x, -pose.q.y, -pose.q.z, pose.q.w) });
-  const LP = { hide: mirror(POSE.hide), warm: mirror(POSE.warm), reach: mirror(POSE.reach), fist: mirror(POSE.fist) };
+  const LP = {};
+  for (const k in POSE) LP[k] = mirror(POSE[k]);
+
+  // Al cargar cada mano se mide el hueco de los dedos y se encaja lo que sostiene.
+  const seat = (obj, fit, s, prop) => {
+    // El objeto apunta a lo largo del hueco; en la izquierda sale hacia el lado del pulgar... se espeja el eje.
+    const axis = fit.axis.clone().multiplyScalar(s < 0 ? 1 : -1);
+    obj.quaternion.setFromUnitVectors(V(1, 0, 0), axis);
+    obj.position.copy(fit.center);
+    if (prop && prop.flat) obj.position.addScaledVector(axis, prop.out || 0.06).add(V(0, 0.02, -0.02));
+    if (prop && prop.upright) obj.rotateZ(0);
+  };
+  R.onReady = () => {
+    const fit = R.fitGrip(0.0165, THUMB);
+    POSE.torch.curl = fit.curl; POSE.fist.curl = fit.curl;
+    seat(torch, fit, -1);
+    torch.position.addScaledVector(fit.axis, -0.02);
+  };
+  L.onReady = () => {
+    for (const k in PROPS) { const pr = PROPS[k]; pr.fit = L.fitGrip(pr.r, THUMB); seat(pr.mesh, pr.fit, 1, pr); }
+  };
 
   const state = (pose) => ({ p: pose.p.clone(), q: pose.q.clone(), curl: [...pose.curl], spread: pose.spread, thumb: [...pose.thumb] });
   const cur = { r: state(POSE.hide), l: state(LP.hide) };
-  const ease = (c, t, k) => {
+  const ease = (c, t, k, curl) => {
     c.p.lerp(t.p, k); c.q.slerp(t.q, k);
-    for (let i = 0; i < 3; i++) { c.curl[i] += (t.curl[i] - c.curl[i]) * k; c.thumb[i] += (t.thumb[i] - c.thumb[i]) * k; }
+    const tc = curl || t.curl;
+    for (let i = 0; i < 3; i++) { c.curl[i] += (tc[i] - c.curl[i]) * k; c.thumb[i] += (t.thumb[i] - c.thumb[i]) * k; }
     c.spread += (t.spread - c.spread) * k;
   };
-  let reach = 0;
+
+  // Secuencia de la mano izquierda: pasos { pose, t, prop } que se van consumiendo. `work` mueve las dos.
+  let seq = [], prop = null, working = 0;
+  const show = (name) => { for (const k in PROPS) PROPS[k].mesh.visible = k === name; prop = name ? PROPS[name] : null; };
 
   return {
-    reach() { reach = 0.45; },
+    reach() { seq = [{ pose: 'reach', t: 0.4 }]; show(null); },
+    // Agarrar algo y mirarlo un instante antes de guardarlo.
+    take(name) { seq = [{ pose: 'reach', t: 0.22 }, { pose: 'hold', t: 0.75, prop: name }]; },
+    eat(name) { seq = [{ pose: 'reach', t: 0.2 }, { pose: 'hold', t: 0.3, prop: name }, { pose: 'mouth', t: 0.8, prop: name }]; },
+    drink(name) { seq = name ? [{ pose: 'hold', t: 0.3, prop: name }, { pose: 'mouth', t: 1.1, prop: name }] : [{ pose: 'reach', t: 0.35 }, { pose: 'cup', t: 0.9 }]; },
+    // Tareas largas: frotar, atar, revolver. Con `name` la izquierda sostiene eso sobre el fuego.
+    work(dur, name = null) { working = dur; seq = name ? [{ pose: 'over', t: dur, prop: name }] : []; if (!name) show(null); },
+    stop() { working = 0; seq = []; },
+
     // s: { torch, lit (0..1), warm, bob, tremble, moving, t }
     update(dt, s) {
-      reach = Math.max(0, reach - dt);
       const k = Math.min(1, dt * 9), dbg = window.__handPose;
-      const rt = dbg ? POSE[dbg] || POSE.hide : s.torch ? POSE.torch : s.warm ? POSE.warm : POSE.hide;
-      const lt = dbg ? LP[dbg] || LP.hide : reach > 0 ? LP.reach : s.warm ? LP.warm : LP.hide;
-      ease(cur.r, rt, k); ease(cur.l, lt, reach > 0 ? Math.min(1, dt * 16) : k);
+      working = Math.max(0, working - dt);
+      let step = seq[0];
+      if (step) { if (step.prop !== undefined && (!prop || PROPS[step.prop] !== prop)) show(step.prop); if (!step.prop && prop) show(null); if ((step.t -= dt) <= 0) seq.shift(); }
+      else if (prop) show(null);
+      step = seq[0];
+      const busyHands = working > 0 && !step;
+
+      const rt = dbg ? POSE[dbg] || POSE.hide : s.torch ? POSE.torch : busyHands ? POSE.work : s.warm ? POSE.warm : POSE.hide;
+      const lt = dbg ? LP[dbg] || LP.hide : step ? LP[step.pose] : busyHands ? LP.work : s.warm ? LP.warm : LP.hide;
+      ease(cur.r, rt, k);
+      ease(cur.l, lt, step ? Math.min(1, dt * 13) : k, step && step.prop && PROPS[step.prop].fit ? PROPS[step.prop].fit.curl : null);
 
       const ax = Math.min(1, camera.aspect * 0.8);   // en pantalla vertical las manos se acercan al centro
       const sway = Math.sin(s.bob) * 0.012 * s.moving, lift = Math.abs(Math.cos(s.bob)) * 0.01 * s.moving, breathe = Math.sin(s.t * 1.6) * 0.004;
       const tr = () => (Math.random() - 0.5) * 0.012 * s.tremble;
       for (const [a, c, sign] of [[R, cur.r, 1], [L, cur.l, -1]]) {
-        a.arm.position.set(c.p.x * ax + sway + tr(), c.p.y + lift + breathe + tr(), c.p.z);
+        // al trabajar, las manos van y vienen a contratiempo
+        const rub = busyHands && !(sign === 1 && s.torch) ? Math.sin(s.t * 13) * 0.035 * sign : 0;
+        a.arm.position.set(c.p.x * ax + sway + tr(), c.p.y + lift + breathe + tr() + Math.abs(rub) * 0.3, c.p.z + rub);
         a.arm.quaternion.copy(c.q);
         const view = window.__handView;   // solo para revisar la mano desde otros ángulos
-        if (view && sign === 1) { a.arm.position.fromArray(view.p); a.arm.rotation.fromArray(view.e); }
+        if (view && sign === (view.left ? -1 : 1)) { a.arm.position.fromArray(view.p); a.arm.rotation.fromArray(view.e); }
         if (s.tremble > 0) a.arm.rotateX(tr() * 4);
-        // la muñeca acompaña un poco el paso
-        a.hand.rotation.set(Math.sin(s.bob + sign) * 0.03 * s.moving, 0, 0);
+        a.hand.rotation.set(Math.sin(s.bob + sign) * 0.03 * s.moving, 0, 0);   // la muñeca acompaña un poco el paso
         a.setPose(c.curl, c.spread, c.thumb);
       }
       torch.visible = !!s.torch || cur.r.p.y < -0.5 || dbg === 'torch';

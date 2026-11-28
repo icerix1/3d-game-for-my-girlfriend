@@ -145,3 +145,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
   #msgs { top: 27%; } #msgs div { font-size: 15.5px; }
   #quick { flex-direction: column; }
 }
+
+#goal { font-family: var(--note); font-style: italic; font-size: 13px; color: var(--dim); margin: -3px 0 9px; max-width: 260px; }
+#notes { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(4, 6, 4, .7); }
+#notes .note { transform: rotate(.5deg); }
+#note-text { font-family: var(--note); font-style: italic; font-size: 17px; line-height: 28px; text-align: left; margin: 0 6px 14px; min-height: 140px; }
+#note-nav { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 12px; font-family: var(--note); font-style: italic; }
+#note-nav .tag { padding: 6px 12px; font-size: 10px; letter-spacing: .14em; background: transparent; color: #2a2318; box-shadow: inset 0 0 0 1px #2a2318; clip-path: none; }
+#q-notes::after { content: attr(data-n); position: absolute; left: -3px; top: -3px; min-width: 16px; font: 700 10px var(--label); padding: 2px 4px; border-radius: 8px; background: var(--rust); color: var(--ink); }
+#q-notes[data-n=""]::after { display: none; }

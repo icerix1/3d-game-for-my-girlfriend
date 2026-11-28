@@ -108,6 +108,16 @@ export const PATHS = [
   makeLine(curve(0, 0, -120, 95, 22, 12, 7, 1)),
   makeLine(curve(-40, 30, -60, -140, 22, 10, 6, 2)),
 ];
+// La ruta: cruza al final del sendero largo. Llegar a ella es salir del bosque.
+{
+  const e = PATHS[1].pts[PATHS[1].pts.length - 1], b = PATHS[1].pts[PATHS[1].pts.length - 3];
+  const dx = e.x - b.x, dz = e.z - b.z, l = Math.hypot(dx, dz), px = -dz / l, pz = dx / l;
+  const pts = [];
+  for (let i = -8; i <= 8; i++) pts.push({ x: e.x + px * i * 5 + (dx / l) * Math.sin(i * 0.5) * 2, z: e.z + pz * i * 5 + (dz / l) * Math.sin(i * 0.5) * 2 });
+  PATHS.push(makeLine(pts));
+}
+export const ROAD = PATHS[PATHS.length - 1];
+
 export function pathDist(x, z, max = 4) {
   let best = max;
   for (const p of PATHS) { const h = lineDist(p, x, z, best); if (h && h.d < best) best = h.d; }

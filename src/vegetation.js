@@ -127,9 +127,15 @@ const UP = V(0, 1, 0);
 // ---------- Árboles ----------
 // Cada variante se genera con ramificación al azar: troncos que se tuercen y se inclinan,
 // ramas de largo desparejo, copas cargadas hacia un lado. Ninguna es simétrica.
-export const KINDS = ['spruce', 'spruce', 'spruce', 'scots', 'scots', 'oak', 'oak', 'oak', 'birch', 'birch', 'dead', 'dead'];
-export const VARIANTS_OF = {};
-KINDS.forEach((k, i) => (VARIANTS_OF[k] ||= []).push(i));
+const KINDS = ['spruce', 'spruce', 'spruce', 'scots', 'scots', 'oak', 'oak', 'oak', 'birch', 'birch', 'dead', 'dead'];
+const KINDS_MID = ['spruce', 'spruce', 'scots', 'scots', 'oak', 'oak', 'birch', 'birch', 'dead'];
+const KINDS_LOW = ['spruce', 'spruce', 'scots', 'oak', 'oak', 'birch', 'dead'];
+// Cada variante distinta es un dibujado más por bloque: en calidades bajas se usan menos.
+export function variantTable(Q) {
+  const kinds = Q.treeVariants === 'low' ? KINDS_LOW : Q.treeVariants === 'mid' ? KINDS_MID : KINDS, of = {};
+  kinds.forEach((k, i) => (of[k] ||= []).push(i));
+  return { kinds, of };
+}
 
 function makeTree(R, Q, kind) {
   const tb = new Builder(), fb = new Builder();
@@ -256,13 +262,13 @@ function makeTree(R, Q, kind) {
   return { trunk: tb.build(), foliage: fb.p.length ? fb.build() : null, radius: radius + 0.2, birch: kind === 'birch' };
 }
 
-export function createForest(scene, tex, Q, placements, R) {
+export function createForest(scene, tex, Q, placements, R, kinds) {
   const barkMat = new THREE.MeshLambertMaterial({ map: tex.bark.map, normalMap: tex.bark.normalMap });
   const birchMat = new THREE.MeshLambertMaterial({ map: tex.birch });
   const leafMat = leafMaterial(tex, 0x86967a, 'tree');
   const depthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: tex.atlas, alphaTest: 0.4 });
   const distMat = new THREE.MeshDistanceMaterial({ map: tex.atlas, alphaTest: 0.4 });
-  const variants = KINDS.map((k) => makeTree(R, Q, k));
+  const variants = kinds.map((k) => makeTree(R, Q, k));
 
   const N = 6, size = 400 / N, chunks = [];
   const buckets = new Map();
@@ -283,7 +289,7 @@ export function createForest(scene, tex, Q, placements, R) {
         m.setMatrixAt(i, dummy.matrix);
         if (colored) m.setColorAt(i, tint.setRGB(p.tint[0], p.tint[1], p.tint[2]));
       });
-      m.computeBoundingSphere();
+      m.computeBoundingSphere(); m.matrixAutoUpdate = false;
       m.castShadow = Q.shadow > 0; m.receiveShadow = Q.shadow > 0;
       scene.add(m); meshes.push(m);
       return m;
@@ -310,8 +316,9 @@ export class Scatter {
   constructor(scene, geo, mat, count, radius, place, seed, smin = 0.6, smax = 1.4, tint = false) {
     this.R = radius; this.n = count; this.place = place; this.smin = smin; this.sr = smax - smin;
     this.mesh = new THREE.InstancedMesh(geo, mat, count);
-    this.mesh.frustumCulled = false;
+    this.mesh.frustumCulled = false; this.mesh.matrixAutoUpdate = false;
     this.mesh.receiveShadow = true;
+    this.lx = 1e9; this.lz = 1e9;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.off = new Float32Array(count * 2); this.tile = new Int32Array(count * 2).fill(1e9);
     let a = seed;
@@ -325,6 +332,9 @@ export class Scatter {
   // Dibuja solo una parte de las matas (para aliviar equipos lentos).
   setDetail(f) { this.mesh.count = Math.max(1, Math.round(this.n * f)); }
   update(px, pz) {
+    // Si casi no te moviste, ninguna mata cambió de lugar: no hay nada que recorrer.
+    if (Math.abs(px - this.lx) + Math.abs(pz - this.lz) < 0.4) return;
+    this.lx = px; this.lz = pz;
     const T = this.R * 2, d = this.d;
     let dirty = false;
     for (let i = 0; i < this.n; i++) {

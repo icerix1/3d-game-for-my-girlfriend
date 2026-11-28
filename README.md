@@ -61,6 +61,15 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
 - Refugio (6 palos y 6 hojas): protege de la lluvia y permite dormir.
 - Linterna con pilas que se gastan.
 
+**Objetivo**
+- Hay cuatro campamentos abandonados sobre los recorridos (sendero a la laguna,
+  nacimiento del arroyo, sendero sur y sendero largo). En cada mochila hay una
+  nota (tecla N). La última dice dónde está la ruta: llegar a ella es salir.
+
+**Manos**
+- Modelo con esqueleto: sostienen la linterna, y muestran lo que agarrás,
+  comés o tomás. Al encender el fuego o armar el refugio trabajan las dos.
+
 **Terror**
 - La cordura baja en la oscuridad. Con cordura baja aparecen pasos que copian
   los tuyos, ramas que se quiebran, golpes, susurros, respiración, silencios
@@ -82,6 +91,12 @@ el modo automático usa Bajos o Medios según el equipo.
 | Postprocesado (tonos, grano, viñeta) | no | sí | sí, con resplandor |
 | Pasto y detalle de árboles | poco | medio | mucho |
 | Distancia de visión | 70 m | 95 m | 140 m |
+
+Otras optimizaciones: el terreno está partido en bloques que no se dibujan
+fuera de la vista o de la niebla; las sombras se recalculan solo cuando te
+movés de zona o gira el sol; los objetos fijos no recalculan su posición; en
+pausa o con la pestaña oculta el juego no dibuja; y en Bajos no hay relieve
+por píxel, el audio 3D es más liviano y hay menos modelos de árbol distintos.
 
 Además la resolución baja sola cuando no se llega a los fps y vuelve a subir
 cuando sobra. Si con la resolución al mínimo todavía no alcanza, se recorta

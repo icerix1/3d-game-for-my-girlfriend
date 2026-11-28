@@ -22,7 +22,8 @@ class XLoop {
 }
 
 export class GameAudio {
-  constructor() { this.ctx = null; this.buf = {}; this.silenceUntil = 0; this.heartT = 0; this.birdT = 5; this.owlT = 30; this.pantT = 0; this.loops = []; }
+  // hrtf: paneo 3D completo; si es false usa uno más simple y mucho más liviano para el procesador.
+  constructor(hrtf = true) { this.hrtf = hrtf; this.ctx = null; this.buf = {}; this.silenceUntil = 0; this.heartT = 0; this.birdT = 5; this.owlT = 30; this.pantT = 0; this.loops = []; }
 
   start() {
     if (this.ctx) { this.ctx.resume(); return; }
@@ -117,7 +118,7 @@ export class GameAudio {
   }
   _panner(ref = 2) {
     const p = this.ctx.createPanner();
-    p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = ref; p.rolloffFactor = 1.3;
+    p.panningModel = this.hrtf ? 'HRTF' : 'equalpower'; p.distanceModel = 'inverse'; p.refDistance = ref; p.rolloffFactor = 1.3;
     p.connect(this.master);
     return p;
   }
