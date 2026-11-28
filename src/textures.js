@@ -101,7 +101,7 @@ function makeAtlas(scale) {
   // --- Pasto seco (yesca) ---
   at(3, 0, () => tuft(90, () => hsl(rr(36, 50), rr(30, 50), rr(30, 56)), 380, 150, 470, 3));
   // --- Pasto ---
-  at(0, 1, () => tuft(130, () => hsl(rr(66, 100), rr(32, 52), rr(17, 38)), 400, 130, 480, 3.5));
+  at(0, 1, () => tuft(130, () => hsl(rr(62, 98), rr(20, 40), rr(14, 31)), 400, 130, 480, 3.5));
 
   // --- Racimo de hojas (arbustos, copas) ---
   at(1, 1, () => {
@@ -143,6 +143,23 @@ function makeAtlas(scale) {
   return t;
 }
 
+// Corteza de abedul: clara, con marcas oscuras horizontales.
+function makeBirch() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 256;
+  const g = cv.getContext('2d'), R = mulberry32(5);
+  g.fillStyle = '#cfccc0'; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(${R() < 0.5 ? '255,255,250' : '120,115,100'},${R() * 0.12})`; g.fillRect(R() * 256, R() * 256, 2 + R() * 14, 1 + R() * 3); }
+  for (let i = 0; i < 70; i++) { g.fillStyle = `rgba(30,26,22,${0.5 + R() * 0.5})`; g.fillRect(R() * 256, R() * 256, 6 + R() * 44, 1.5 + R() * 3.5); }
+  for (let i = 0; i < 7; i++) {
+    const x = R() * 256, y = R() * 256, w = 14 + R() * 22;
+    g.fillStyle = '#1c1815'; g.beginPath(); g.moveTo(x - w, y); g.quadraticCurveTo(x, y - w * 0.7, x + w, y); g.quadraticCurveTo(x, y + w * 0.35, x - w, y); g.fill();
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
 function makeDot() {
   const cv = document.createElement('canvas');
   cv.width = cv.height = 64;
@@ -165,5 +182,5 @@ export function loadTextures(aniso, atlasScale) {
   const pair = (n) => ({ map: load(n + '_d', true), normalMap: load(n + '_n', false) });
   const atlas = makeAtlas(atlasScale);
   atlas.anisotropy = aniso;
-  return { ground: pair('ground'), ground2: load('ground2_d', true), bark: pair('bark'), rock: pair('rock'), atlas, dot: makeDot() };
+  return { ground: pair('ground'), ground2: load('ground2_d', true), ground3: load('ground3_d', true), birch: makeBirch(), bark: pair('bark'), rock: pair('rock'), atlas, dot: makeDot() };
 }

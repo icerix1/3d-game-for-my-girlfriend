@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { WORLD, STREAM, PATHS, mulberry32, vnoise, smooth, lerp, heightAt, waterDepth, lineDist, pathDist, density, streamLevel } from './terrain.js';
-import { createForest, Builder, Scatter, grassGeometry, rosetteGeometry, bushGeometry, leafMaterial, U, TREE_KINDS } from './vegetation.js';
+import { WORLD, STREAM, PATHS, mulberry32, vnoise, smooth, lerp, heightAt, waterDepth, lineDist, pathDist, density, forestZone } from './terrain.js';
+import { createForest, Builder, Scatter, grassGeometry, rosetteGeometry, bushGeometry, leafMaterial, U, VARIANTS_OF } from './vegetation.js';
 import { ATLAS } from './textures.js';
 import { createSky, createWaterMaterial } from './fx.js';
 
@@ -25,24 +25,40 @@ export function createWorld(scene, tex, Q) {
   };
 
   // ---------- Árboles: densos en unas zonas, claros en otras ----------
+  // Qué crece depende de la zona: rodales de coníferas, bosque mixto, y robledales con manchones de abedul.
+  const MIX = {
+    conifer: [['spruce', 0.55], ['scots', 0.3], ['birch', 0.05], ['oak', 0.04], ['dead', 0.06]],
+    mixed: [['spruce', 0.2], ['scots', 0.15], ['oak', 0.35], ['birch', 0.22], ['dead', 0.08]],
+    broad: [['oak', 0.62], ['birch', 0.24], ['spruce', 0.05], ['scots', 0.03], ['dead', 0.06]],
+    birch: [['birch', 0.72], ['oak', 0.16], ['spruce', 0.06], ['dead', 0.06]],
+  };
+  const TINT = { spruce: [0.74, 0.88, 0.82], scots: [0.84, 0.94, 0.78], oak: [0.92, 0.98, 0.68], birch: [1.12, 1.18, 0.7], dead: [1, 1, 1] };
   const placements = [];
   let tries = 0;
   while (placements.length < 2500 && tries++ < 40000) {
     const x = rand(-S / 2, S / 2), z = rand(-S / 2, S / 2);
     if (pondDist(x, z) < 23 || Math.hypot(x, z) < 5 || pathDist(x, z, 2.2) < 2.2 || streamDist(x, z, 4.5) < 4.5) continue;
     if (rng() > 0.12 + 0.88 * density(x, z)) continue;
-    const q = rng(), v = q < 0.07 ? 3 : q < 0.38 ? 4 + Math.floor(rng() * 2) : Math.floor(rng() * 3);
-    placements.push({ x, z, y: heightAt(x, z) - 0.25, rot: rand(0, 6.28), s: rand(0.75, 1.3), v, c: rng() });
+    const zone = forestZone(x, z), grove = vnoise(x * 0.02 + 7, z * 0.02 + 90);
+    const table = MIX[zone < 0.42 ? 'conifer' : zone < 0.6 ? 'mixed' : grove > 0.6 ? 'birch' : 'broad'];
+    let q = rng(), kind = table[0][0];
+    for (const [k, w] of table) { if ((q -= w) <= 0) { kind = k; break; } }
+    const opts = VARIANTS_OF[kind], v = opts[Math.floor(rng() * opts.length)];
+    // Uno de cada cinco es un renoval: el mismo árbol, chico.
+    const sapling = kind !== 'dead' && kind !== 'scots' && rng() < 0.2;
+    const s = sapling ? rand(0.2, 0.45) : rand(0.72, 1.32), c = rand(0.86, 1.14), t = TINT[kind], tilt = kind === 'dead' ? 0.28 : 0.07;
+    placements.push({ x, z, y: heightAt(x, z) - 0.1, rot: rand(0, 6.28), s, sx: s * rand(0.85, 1.25), v, kind, sapling,
+      tx: rand(-tilt, tilt), tz: rand(-tilt, tilt), tint: [t[0] * c, t[1] * rand(0.9, 1.1), t[2] * c] });
   }
   const forest = createForest(scene, tex, Q, placements, rng);
-  for (const p of placements) addSolid(p.x, p.z, forest.variants[p.v].radius * p.s);
+  for (const p of placements) addSolid(p.x, p.z, forest.variants[p.v].radius * p.sx);
 
   // ---------- Terreno: tierra y cubierta verde mezcladas, sombra bajo los árboles ----------
   const SEG = Q.terrainSeg, step = S / SEG;
   const tGeo = new THREE.PlaneGeometry(S, S, SEG, SEG);
   tGeo.rotateX(-Math.PI / 2);
   const tp = tGeo.attributes.position, tuv = tGeo.attributes.uv;
-  const colors = new Float32Array(tp.count * 3), mix = new Float32Array(tp.count);
+  const colors = new Float32Array(tp.count * 3), mix = new Float32Array(tp.count * 2);
   for (let i = 0; i < tp.count; i++) {
     const x = tp.getX(i), z = tp.getZ(i);
     const y = heightAt(x, z);
@@ -54,30 +70,40 @@ export function createWorld(scene, tex, Q) {
     const mud = wd > -0.7 ? smooth(-0.7, 0.1, wd) : 0;
     c *= 1 - mud * 0.5;
     colors[i * 3] = c; colors[i * 3 + 1] = c; colors[i * 3 + 2] = c * 0.95;
-    mix[i] = (0.25 + vnoise(x * 0.045 + 3, z * 0.045 + 8) * 0.95) * smooth(0.7, 2.6, pathDist(x, z, 3)) * (1 - mud);
+    const open = smooth(0.7, 2.6, pathDist(x, z, 3)) * (1 - mud), zone = forestZone(x, z);
+    // Pasto en los claros y donde entra luz; hojarasca en las zonas de hoja ancha.
+    mix[i * 2] = (0.18 + vnoise(x * 0.045 + 3, z * 0.045 + 8) * 0.8 + (1 - density(x, z)) * 0.35) * open;
+    mix[i * 2 + 1] = (smooth(0.42, 0.62, zone) * 0.55 + vnoise(x * 0.07 + 31, z * 0.07) * 0.3) * open;
   }
-  for (const p of placements) {   // oscurece el suelo al pie de cada árbol
+  for (const p of placements) {   // al pie de cada árbol: sombra, y el suelo que le corresponde
+    if (p.sapling) continue;
     const ix = Math.round((p.x + S / 2) / step), iz = Math.round((p.z + S / 2) / step);
-    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+    const leafy = p.kind === 'oak' || p.kind === 'birch', conifer = p.kind === 'spruce' || p.kind === 'scots';
+    for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) {
       const jx = ix + a, jz = iz + b;
       if (jx < 0 || jz < 0 || jx > SEG || jz > SEG) continue;
       const i = jz * (SEG + 1) + jx, d = Math.hypot(tp.getX(i) - p.x, tp.getZ(i) - p.z);
+      const near = Math.max(0, 1 - d / (step * 2.2));
       const k = 1 - 0.3 * Math.max(0, 1 - d / (step * 1.5));
       colors[i * 3] *= k; colors[i * 3 + 1] *= k; colors[i * 3 + 2] *= k;
+      if (leafy) mix[i * 2 + 1] += near * 0.45;                // hojas caídas
+      if (conifer) { mix[i * 2] -= near * 0.4; mix[i * 2 + 1] -= near * 0.3; }   // agujas: casi no crece pasto
     }
   }
   tGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  tGeo.setAttribute('aMix', new THREE.BufferAttribute(mix, 1));
+  tGeo.setAttribute('aMix', new THREE.BufferAttribute(mix, 2));
   tGeo.computeVertexNormals();
   const wet = { value: 0 };
   const terrainMat = new THREE.MeshLambertMaterial({ map: tex.ground.map, normalMap: tex.ground.normalMap, vertexColors: true });
   terrainMat.onBeforeCompile = (sh) => {
-    sh.uniforms.uMap2 = { value: tex.ground2 }; sh.uniforms.uWet = wet;
-    sh.vertexShader = 'attribute float aMix;\nvarying float vMix;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vMix = aMix;');
-    sh.fragmentShader = 'uniform sampler2D uMap2;\nuniform float uWet;\nvarying float vMix;\n' + sh.fragmentShader.replace('#include <map_fragment>',
-      `vec4 d1 = texture2D(map, vMapUv); vec4 d2 = texture2D(uMap2, vMapUv * 0.61);
-       float gm = smoothstep(0.38, 0.62, vMix + (d1.g - 0.3) * 0.5);
-       diffuseColor *= mix(d1, d2 * vec4(0.6, 0.74, 0.5, 1.0), gm);
+    sh.uniforms.uMap2 = { value: tex.ground2 }; sh.uniforms.uMap3 = { value: tex.ground3 }; sh.uniforms.uWet = wet;
+    sh.vertexShader = 'attribute vec2 aMix;\nvarying vec2 vMix;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vMix = aMix;');
+    sh.fragmentShader = 'uniform sampler2D uMap2;\nuniform sampler2D uMap3;\nuniform float uWet;\nvarying vec2 vMix;\n' + sh.fragmentShader.replace('#include <map_fragment>',
+      `vec4 d1 = texture2D(map, vMapUv); vec4 d2 = texture2D(uMap2, vMapUv * 0.61); vec4 d3 = texture2D(uMap3, vMapUv * 0.83);
+       float gm = smoothstep(0.38, 0.62, vMix.x + (d1.g - 0.3) * 0.5);
+       float lm = smoothstep(0.36, 0.6, vMix.y + (d2.r - 0.35) * 0.5);
+       vec4 gc = mix(d1 * vec4(0.82, 0.78, 0.72, 1.0), d2 * vec4(0.55, 0.66, 0.46, 1.0), gm);
+       diffuseColor *= mix(gc, d3 * vec4(1.15, 1.05, 0.9, 1.0), lm * (1.0 - gm * 0.55));
        diffuseColor.rgb *= 1.0 - 0.4 * uWet;`);
   };
   const terrain = new THREE.Mesh(tGeo, terrainMat);
@@ -156,14 +182,19 @@ export function createWorld(scene, tex, Q) {
     if (wd > (wetOk ? 0 : -0.5)) return null;
     return vnoise(x * 0.09, z * 0.09 + 20) < 0.24 ? null : heightAt(x, z);
   };
-  const grass = new Scatter(scene, grassGeometry(), leafMaterial(tex, 0xd0d8b8, 'grass', Q.grassR), Q.grass, Q.grassR, cover(0, false), 11, 0.5, 1.3);
+  const grass = new Scatter(scene, grassGeometry(), leafMaterial(tex, 0xbcc2a6, 'grass', Q.grassR), Q.grass, Q.grassR, cover(0, false), 11, 0.5, 1.3);
   const fernR = Q.grassR * 1.5;
   const ferns = new Scatter(scene, rosetteGeometry(ATLAS.fern, 8, 0.8, 0.5, 0.3, 0.4, Q.treeRows), leafMaterial(tex, 0xb4c0a4, 'grass', fernR),
     Q.ferns, fernR, cover(0.2, true), 23, 0.7, 1.5);
   const leafyR = Q.grassR * 1.9;
   const leafy = new Scatter(scene, rosetteGeometry(ATLAS.bigleaf, 8, 0.95, 0.75, 0.3, 0.38, Q.treeRows), leafMaterial(tex, 0xa8b8a0, 'grass', leafyR),
-    Q.leafy, leafyR, (x, z, h) => (density(x, z) < 0.35 ? null : cover(0.3, true)(x, z, h)), 37, 0.7, 1.6);
+    Math.round(Q.leafy * 0.5), leafyR, (x, z, h) => (density(x, z) < 0.35 ? null : cover(0.3, true)(x, z, h)), 37, 0.45, 0.95);
+  // Arbustos sin fruto entre los troncos: llenan el bosque a la altura de los ojos.
+  const shrubR = Q.grassR * 2.6;
+  const shrubs = new Scatter(scene, bushGeometry(rng), leafMaterial(tex, 0x9cac90, 'shrub', shrubR), Q.shrubs, shrubR,
+    (x, z, h) => (density(x, z) < 0.3 || h < 0.25 ? null : cover(0, false)(x, z, h)), 53, 1.1, 2.6);
   for (const s of [grass, ferns, leafy]) s.mesh.castShadow = false;
+  shrubs.mesh.castShadow = shadows;
 
   // ---------- Objetos con los que se interactúa ----------
   const items = [];
@@ -272,7 +303,7 @@ export function createWorld(scene, tex, Q) {
     }
   };
   plant('tinder', grassGeometry(ATLAS.dry, 3), 90, 6, 1.5, {});
-  plant('leaf', rosetteGeometry(ATLAS.bigleaf, 9, 1.05, 0.8, 0.3, 0.42), 80, 5, 1.2, { full: true, regrow: 0 });
+  plant('leaf', rosetteGeometry(ATLAS.bigleaf, 9, 1.05, 0.8, 0.3, 0.42), 80, 5, 0.85, { full: true, regrow: 0 });
   plant('herb', grassGeometry(ATLAS.herb, 3), 34, 1, 1.25, {});
 
   // Campamentos abandonados: una mochila, restos de fogata, y a veces una lata
@@ -491,7 +522,7 @@ export function createWorld(scene, tex, Q) {
       U.time.value = t; U.player.value.copy(p); U.wind.value = 0.7 + wx.wind * 2.6;
       wet.value += ((wx.rain > 0.1 ? 1 : 0) - wet.value) * Math.min(1, dt * 0.05);
       forest.cull(p.x, p.z, env.fogRange);
-      grass.update(p.x, p.z); ferns.update(p.x, p.z); leafy.update(p.x, p.z);
+      grass.update(p.x, p.z); ferns.update(p.x, p.z); leafy.update(p.x, p.z); shrubs.update(p.x, p.z);
 
       for (const it of items) {
         if (it.alive) it.mesh.visible = Math.abs(it.x - p.x) + Math.abs(it.z - p.z) < env.fogRange;

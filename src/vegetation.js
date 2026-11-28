@@ -26,7 +26,7 @@ export function foliage(mat, wind = null, fadeR = 0) {
       : `vec2 away = ip.xz - uPlayer.xz; float ad = length(away);
          vec3 pushW = vec3(away.x, 0.0, away.y) / max(ad, 0.05) * (1.0 - smoothstep(0.3, 1.3, ad)) * 0.5;
          pushW.x += sin(uTime * 1.8 + ip.x * 0.8 + ip.z * 1.1) * 0.07 * uWind;
-         transformed += (pushW * mat3(instanceMatrix)) / dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz) * position.y * 1.6;
+         transformed += (pushW * mat3(instanceMatrix)) / dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz) * position.y * ${wind === 'shrub' ? '0.35' : '1.6'};
          transformed *= 1.0 - smoothstep(${(fadeR * 0.7).toFixed(1)}, ${fadeR.toFixed(1)}, ad);`;
     sh.vertexShader = 'uniform float uTime;\nuniform float uWind;\nuniform vec3 uPlayer;\n' + sh.vertexShader.replace(
       '#include <begin_vertex>',
@@ -87,6 +87,28 @@ export class Builder {
     this.i.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
     return this;
   }
+  // Tubo que sigue una lista de puntos, con un radio por punto (troncos y ramas).
+  tube(pts, radii, sides) {
+    const b0 = this.p.length / 3, t = new THREE.Vector3(), n1 = new THREE.Vector3(), n2 = new THREE.Vector3();
+    let len = 0;
+    for (let k = 0; k < pts.length; k++) {
+      t.subVectors(pts[Math.min(pts.length - 1, k + 1)], pts[Math.max(0, k - 1)]).normalize();
+      n1.set(1, 0, 0); if (Math.abs(t.x) > 0.9) n1.set(0, 0, 1);
+      n1.crossVectors(t, n1).normalize(); n2.crossVectors(t, n1);
+      if (k) len += pts[k].distanceTo(pts[k - 1]);
+      for (let i = 0; i <= sides; i++) {
+        const an = (i / sides) * 6.2832, c = Math.cos(an), s = Math.sin(an);
+        const nx = n1.x * c + n2.x * s, ny = n1.y * c + n2.y * s, nz = n1.z * c + n2.z * s;
+        this.p.push(pts[k].x + nx * radii[k], pts[k].y + ny * radii[k], pts[k].z + nz * radii[k]);
+        this.n.push(nx, ny, nz); this.u.push((i / sides) * 2, len / 2.6);
+      }
+      if (k) for (let i = 0; i < sides; i++) {
+        const a = b0 + (k - 1) * (sides + 1) + i, b = a + sides + 1;
+        this.i.push(a, a + 1, b, a + 1, b + 1, b);
+      }
+    }
+    return this;
+  }
   build() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
@@ -101,70 +123,138 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0);
 
 // ---------- Árboles ----------
-// kind: 'pine' | 'broad' | 'dead'
+// Cada variante se genera con ramificación al azar: troncos que se tuercen y se inclinan,
+// ramas de largo desparejo, copas cargadas hacia un lado. Ninguna es simétrica.
+export const KINDS = ['spruce', 'spruce', 'spruce', 'scots', 'scots', 'oak', 'oak', 'oak', 'birch', 'birch', 'dead', 'dead'];
+export const VARIANTS_OF = {};
+KINDS.forEach((k, i) => (VARIANTS_OF[k] ||= []).push(i));
+
 function makeTree(R, Q, kind) {
-  const h = kind === 'dead' ? 6 + R() * 4 : kind === 'broad' ? 8 + R() * 4 : 10 + R() * 6;
-  const seed = R() * 10, rBase = (kind === 'broad' ? 0.28 : 0.2) + h * 0.014;
-  const bend = (t) => V(Math.sin(t * 2.1 + seed) * 0.3 * t, t * h, Math.cos(t * 1.7 + seed) * 0.25 * t);
-
-  const trunk = new THREE.CylinderGeometry(kind === 'pine' ? 0.04 : 0.09, rBase, h, Q.treeRows > 2 ? 8 : 6, 6, true).translate(0, h / 2, 0);
-  const tp = trunk.attributes.position, tu = trunk.attributes.uv;
-  for (let i = 0; i < tp.count; i++) {
-    const t = tp.getY(i) / h, b = bend(t);
-    const a = Math.atan2(tp.getZ(i), tp.getX(i));
-    const k = (1 + 0.09 * Math.sin(a * 3 + seed + t * 5)) * (1 + Math.max(0, 0.1 - t) * 6);
-    tp.setX(i, tp.getX(i) * k + b.x); tp.setZ(i, tp.getZ(i) * k + b.z);
-    tu.setXY(i, tu.getX(i) * 2, tu.getY(i) * h / 2.6);
-  }
-  trunk.computeVertexNormals();
-  const tb = new Builder().add(trunk);
-  const fb = new Builder();
-  const limb = (t, L, a, tilt, r) => {
-    const br = new THREE.CylinderGeometry(r * 0.3, r, L, 5, 1, true).translate(0, L / 2, 0);
-    const m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, a, tilt, 'YXZ'));
-    const p = bend(t); m.setPosition(p);
-    tb.add(br, m);
-    // extremo de la rama, para colgarle hojas
-    return V(0, L, 0).applyMatrix4(m);
+  const tb = new Builder(), fb = new Builder();
+  const rr = (a, b) => a + R() * (b - a);
+  const hi = Q.treeRows > 2, sides = hi ? 7 : 5, rows = Q.treeRows;
+  const lean = kind === 'dead' ? 0.22 : 0.08;
+  const up0 = V(rr(-lean, lean), 1, rr(-lean, lean)).normalize();
+  // Camino que se va torciendo: devuelve los puntos, la dirección final y el extremo.
+  const path = (p0, dir, len, n, wob, lift = 0) => {
+    const pts = [p0.clone()], d = dir.clone();
+    for (let k = 0; k < n; k++) {
+      d.x += rr(-wob, wob); d.z += rr(-wob, wob); d.y += lift + rr(-wob, wob) * 0.4; d.normalize();
+      pts.push(pts[k].clone().addScaledVector(d, len / n));
+    }
+    return { pts, dir: d, end: pts[n] };
   };
-
-  if (kind === 'dead') {
-    for (let i = 0; i < 6; i++) limb(0.4 + R() * 0.55, 0.8 + R() * 1.6, R() * 6.28, 0.9 + R() * 0.5, 0.05);
-  } else if (kind === 'broad') {
-    const tips = [bend(1)];
-    for (let i = 0; i < 5; i++) tips.push(limb(0.5 + R() * 0.4, 2 + R() * 1.6, i * 1.3 + R(), 0.6 + R() * 0.5, 0.11));
-    const per = Math.max(3, Math.round(Q.treeLevels / 2.4));
-    for (const tip of tips) {
-      for (let c = 0; c < per; c++) {
-        fb.strip(V(tip.x, tip.y - 0.2 + R() * 0.5, tip.z), R() * 6.28, 2 + R() * 1.3, 1.9, 0.25 + R() * 0.35, 0.18, ATLAS.branch, (R() - 0.5) * 0.7, Q.treeRows);
-      }
-      const n = V(R() - 0.5, 0.8, R() - 0.5).normalize(), ax = V(1.5, 0, 0), ay = V(0, 0, 1.5);
-      fb.quad(V(tip.x, tip.y + 0.5, tip.z), ax, ay, ATLAS.leaves, n);
+  const taper = (n, r0, r1, flare = 1) => Array.from({ length: n + 1 }, (_, k) => (r0 + (r1 - r0) * (k / n)) * (k ? 1 : flare));
+  const at = (pts, t) => { const f = t * (pts.length - 1), i = Math.min(pts.length - 2, Math.floor(f)); return pts[i].clone().lerp(pts[i + 1], f - i); };
+  const tuft = (p, rect, n, L, W, d0, d1) => {
+    for (let i = 0; i < n; i++) fb.strip(V(p.x, p.y, p.z), rr(0, 6.28), L * rr(0.7, 1.3), W * rr(0.8, 1.15), rr(d0, d1), 0.15, rect, rr(-0.4, 0.4), rows);
+  };
+  // Masa de hojas: varios racimos orientados hacia afuera alrededor de un punto.
+  const blob = (p, n, size, spread) => {
+    for (let i = 0; i < n; i++) {
+      const o = V(rr(-1, 1), rr(-0.5, 0.9), rr(-1, 1)).multiplyScalar(spread);
+      const nrm = o.clone().add(V(0, spread * 0.6, 0)).normalize();
+      const ax = new THREE.Vector3().crossVectors(nrm, V(0.3, 0.2, 1)).normalize().multiplyScalar(size * rr(0.8, 1.2));
+      const ay = new THREE.Vector3().crossVectors(nrm, ax).normalize().multiplyScalar(size * rr(0.8, 1.2));
+      fb.quad(V(p.x + o.x, p.y + o.y, p.z + o.z), ax, ay, ATLAS.leaves, nrm);
     }
-  } else {
-    const levels = Q.treeLevels, cards = Q.treeCards, start = 0.2 + R() * 0.12;
+  };
+  const base = V(0, -0.35, 0);
+  let radius = 0.25;
+
+  if (kind === 'oak') {
+    // Tronco corto que se abre en ramas gruesas, y estas en otras más finas.
+    const bole = rr(2.8, 5.5), r = rr(0.26, 0.46); radius = r;
+    const tr = path(base, up0, bole + 0.35, 4, 0.08);
+    tb.tube(tr.pts, taper(4, r, r * 0.72, 1.5), sides + 1);
+    const maxDepth = Q.treeDepth, big = maxDepth === 1 ? 1.3 : 1;
+    const fork = (p, dir, rad, len, depth) => {
+      const n = (depth === 0 ? 3 : 2) + Math.floor(R() * 2), a0 = R() * 6.28;
+      for (let i = 0; i < n; i++) {
+        const a = a0 + (i / n) * 6.28 + rr(-0.5, 0.5), spread = rr(0.45, 1.05);
+        const d = dir.clone().multiplyScalar(Math.cos(spread)).add(V(Math.cos(a), 0.15, Math.sin(a)).multiplyScalar(Math.sin(spread))).normalize();
+        const br = path(p, d, len * rr(0.65, 1.3), hi ? 3 : 2, 0.17, 0.06);
+        tb.tube(br.pts, taper(br.pts.length - 1, rad, rad * 0.55), depth ? (hi ? 4 : 3) : 5);
+        if (depth < maxDepth) fork(br.end, br.dir, rad * 0.55, len * 0.72, depth + 1);
+        else {
+          blob(br.end, hi ? 5 : 3, 1.1 * big, 0.85 * big);
+          tuft(br.end, ATLAS.branch, 2, 1.5 * big, 1.25 * big, 0.2, 0.7);
+          if (R() < 0.6) blob(br.pts[1], 2, 1.0 * big, 0.6);
+        }
+      }
+    };
+    fork(tr.end, tr.dir, r * 0.62, rr(2.3, 3.5), 0);
+  } else if (kind === 'scots') {
+    // Pino alto: tronco largo y pelado, copa chata e irregular solo arriba.
+    const h = rr(10, 15.5), r = rr(0.2, 0.31); radius = r;
+    const tr = path(base, up0, h + 0.35, 6, 0.065);
+    tb.tube(tr.pts, taper(6, r, r * 0.35, 1.5), sides);
+    const n = 5 + Math.floor(R() * 4);
+    for (let i = 0; i < n; i++) {
+      const t = rr(0.62, 0.98), a = R() * 6.28;
+      const br = path(at(tr.pts, t), V(Math.cos(a), rr(0.1, 0.65), Math.sin(a)).normalize(), rr(1.4, 3.6), 2, 0.16, 0.05);
+      tb.tube(br.pts, taper(2, r * 0.3, r * 0.1), 4);
+      tuft(br.end, ATLAS.pine, Q.treeCards - 1, 1.9, 1.6, -0.15, 0.3);
+      if (hi) tuft(br.pts[1], ATLAS.pine, 2, 1.5, 1.3, -0.1, 0.3);
+    }
+    tuft(tr.end, ATLAS.pine, 4, 1.8, 1.5, -0.25, 0.2);
+    for (let i = 0; i < 3; i++) {   // muñones de ramas secas más abajo
+      const a = R() * 6.28;
+      tb.tube(path(at(tr.pts, rr(0.3, 0.58)), V(Math.cos(a), rr(-0.1, 0.3), Math.sin(a)).normalize(), rr(0.4, 1.1), 1, 0.1).pts, [0.035, 0.012], 3);
+    }
+  } else if (kind === 'spruce') {
+    // Abeto: cónico, pero con ramas de largo desparejo, huecos y un lado más cargado.
+    const h = rr(8.5, 16), r = 0.15 + h * 0.014; radius = r;
+    const tr = path(base, up0, h + 0.35, 6, 0.045);
+    tb.tube(tr.pts, taper(6, r, 0.03, 1.5), sides);
+    const levels = Q.treeLevels + Math.floor(rr(-2, 3)), start = rr(0.14, 0.42), a0 = R() * 6.28, lop = rr(0.1, 0.5);
     for (let l = 0; l < levels; l++) {
-      const t = start + (1 - start) * (l / levels);
-      const L = (1 - (l / levels) * 0.82) * (2.3 + h * 0.11);
+      const t = Math.min(0.99, start + (1 - start) * (l / levels) + rr(-0.025, 0.025));
+      const Lb = (1 - (l / levels) * 0.85) * (2.0 + h * 0.11), cards = Q.treeCards - (R() < 0.4 ? 1 : 0);
       for (let c = 0; c < cards; c++) {
-        const a = (c / cards) * 6.28 + l * 0.9 + R() * 0.5, tt = t + (R() - 0.5) * 0.04;
-        fb.strip(bend(tt), a, L * (0.8 + R() * 0.4), L * 0.95, 0.3 + R() * 0.3, 0.1, ATLAS.pine, (R() - 0.5) * 0.5, Q.treeRows);
+        if (R() < 0.15) continue;
+        const a = (c / cards) * 6.28 + l * 0.9 + rr(-0.45, 0.45);
+        const L = Lb * rr(0.55, 1.2) * (1 + lop * Math.cos(a - a0));
+        fb.strip(at(tr.pts, t), a, L, L * rr(0.75, 1.05), rr(0.25, 0.75), 0.1, ATLAS.pine, rr(-0.3, 0.3), rows);
       }
     }
-    const top = bend(1);
-    for (const a of [0, Math.PI / 2]) fb.quad(V(top.x, top.y - 0.4, top.z), V(0, 1.3, 0), V(Math.cos(a) * 0.8, 0, Math.sin(a) * 0.8), ATLAS.pine, UP);
+    for (const a of [0, Math.PI / 2]) fb.quad(V(tr.end.x, tr.end.y - 0.4, tr.end.z), V(0, 1.3, 0), V(Math.cos(a) * 0.8, 0, Math.sin(a) * 0.8), ATLAS.pine, UP);
+  } else if (kind === 'birch') {
+    // Abedul: tronco fino y claro, ramas hacia arriba con hojas que cuelgan.
+    const h = rr(8, 13.5), r = rr(0.1, 0.17); radius = r;
+    const tr = path(base, up0, h + 0.35, 6, 0.1);
+    tb.tube(tr.pts, taper(6, r, 0.03, 1.4), sides);
+    const n = hi ? 10 : 7;
+    for (let i = 0; i < n; i++) {
+      const t = rr(0.38, 0.97), a = R() * 6.28;
+      const br = path(at(tr.pts, t), V(Math.cos(a), rr(0.5, 1.2), Math.sin(a)).normalize(), rr(1.2, 2.5) * (1.3 - t), 2, 0.2, -0.1);
+      tb.tube(br.pts, [0.035, 0.022, 0.01], 3);
+      blob(br.end, 2, 0.7, 0.45);
+      tuft(br.end, ATLAS.branch, 1, 1.25, 0.9, 0.6, 1.0);
+      if (hi) blob(br.pts[1], 1, 0.65, 0.3);
+    }
+    blob(tr.end, 3, 0.7, 0.5);
+  } else {
+    // Árbol muerto: quebrado, inclinado, con algunos muñones.
+    const h = rr(3.5, 9), r = rr(0.17, 0.3); radius = r;
+    const tr = path(base, up0, h + 0.35, 4, 0.09);
+    tb.tube(tr.pts, taper(4, r, r * rr(0.35, 0.7), 1.5), sides);
+    const n = 2 + Math.floor(R() * 5);
+    for (let i = 0; i < n; i++) {
+      const a = R() * 6.28;
+      tb.tube(path(at(tr.pts, rr(0.35, 0.98)), V(Math.cos(a), rr(-0.1, 0.8), Math.sin(a)).normalize(), rr(0.5, 2.2), 2, 0.2).pts, [0.05, 0.03, 0.01], 3);
+    }
   }
-  return { trunk: tb.build(), foliage: kind === 'dead' ? null : fb.build(), radius: rBase + 0.2 };
+  return { trunk: tb.build(), foliage: fb.p.length ? fb.build() : null, radius: radius + 0.2, birch: kind === 'birch' };
 }
-
-export const TREE_KINDS = ['pine', 'pine', 'pine', 'dead', 'broad', 'broad'];
 
 export function createForest(scene, tex, Q, placements, R) {
   const barkMat = new THREE.MeshLambertMaterial({ map: tex.bark.map, normalMap: tex.bark.normalMap });
+  const birchMat = new THREE.MeshLambertMaterial({ map: tex.birch });
   const leafMat = leafMaterial(tex, 0xa8b8a0, 'tree');
   const depthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: tex.atlas, alphaTest: 0.4 });
   const distMat = new THREE.MeshDistanceMaterial({ map: tex.atlas, alphaTest: 0.4 });
-  const variants = TREE_KINDS.map((k) => makeTree(R, Q, k));
+  const variants = KINDS.map((k) => makeTree(R, Q, k));
 
   const N = 6, size = 400 / N, chunks = [];
   const buckets = new Map();
@@ -180,16 +270,17 @@ export function createForest(scene, tex, Q, placements, R) {
     const make = (geo, mat, colored) => {
       const m = new THREE.InstancedMesh(geo, mat, b.list.length);
       b.list.forEach((p, i) => {
-        dummy.position.set(p.x, p.y, p.z); dummy.rotation.set(0, p.rot, 0); dummy.scale.setScalar(p.s); dummy.updateMatrix();
+        // Cada ejemplar además se inclina y se estira distinto.
+        dummy.position.set(p.x, p.y, p.z); dummy.rotation.set(p.tx, p.rot, p.tz); dummy.scale.set(p.sx, p.s, p.sx); dummy.updateMatrix();
         m.setMatrixAt(i, dummy.matrix);
-        if (colored) m.setColorAt(i, tint.setRGB(0.75 + p.c * 0.4, 0.82 + p.c * 0.25, 0.65 + p.c * 0.35));
+        if (colored) m.setColorAt(i, tint.setRGB(p.tint[0], p.tint[1], p.tint[2]));
       });
       m.computeBoundingSphere();
       m.castShadow = Q.shadow > 0; m.receiveShadow = Q.shadow > 0;
       scene.add(m); meshes.push(m);
       return m;
     };
-    make(v.trunk, barkMat, false);
+    make(v.trunk, v.birch ? birchMat : barkMat, false);
     if (v.foliage) { const f = make(v.foliage, leafMat, true); f.customDepthMaterial = depthMat; f.customDistanceMaterial = distMat; f.receiveShadow = false; }
     chunks.push({ x: (b.cx + 0.5) * size - 200, z: (b.cz + 0.5) * size - 200, meshes });
   }

@@ -35,8 +35,13 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
 ## Qué hay
 
 **Mundo**
-- Bosque de pinos y árboles de hoja ancha con claros y zonas cerradas, laguna,
-  arroyo, senderos, troncos caídos, tocones y campamentos abandonados.
+- Bosque por zonas: rodales de abetos y pinos altos, bosque mixto, robledales
+  y manchones de abedul, con claros, renovales, arbustos y árboles muertos.
+  Cada árbol se genera con ramificación al azar y se inclina y estira distinto,
+  así que no hay copas simétricas ni filas de árboles iguales.
+- El suelo acompaña: pasto en los claros, agujas bajo las coníferas y hojarasca
+  bajo los árboles de hoja ancha.
+- Laguna, arroyo, senderos, troncos caídos, tocones y campamentos abandonados.
 - Ciclo de día y noche (un día dura 10 minutos) y clima: despejado, nublado,
   lluvia y tormenta con relámpagos. Niebla más densa al amanecer.
 - Animales inofensivos: pájaros que salen volando, un ciervo que huye,

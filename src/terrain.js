@@ -39,6 +39,7 @@ const pondDist = (x, z) => Math.hypot(x - WORLD.pond.x, z - WORLD.pond.z);
 // Altura sin arroyo.
 function baseHeight(x, z) {
   let h = (vnoise(x * 0.012, z * 0.012) - 0.5) * 14 + (vnoise(x * 0.05 + 40, z * 0.05) - 0.5) * 3;
+  h += (vnoise(x * 0.13 + 11, z * 0.13 + 5) - 0.5) * 0.7;   // lomitas y pozos chicos
   const d = pondDist(x, z);
   const ring = 1 - smooth(22, 32, d);
   h += (Math.max(h, 0.6) - h) * ring;
@@ -134,6 +135,9 @@ export function waterDepth(x, z) {
   if (s) depth = Math.max(depth, streamLevel(s.t) - heightAt(x, z));
   return depth;
 }
+
+// Tipo de bosque: valores bajos = coníferas, altos = hoja ancha.
+export function forestZone(x, z) { return vnoise(x * 0.008 + 100, z * 0.008 + 33); }
 
 // Zonas despejadas (claros) y densas del bosque: 0 = claro, 1 = bosque cerrado.
 export function density(x, z) {

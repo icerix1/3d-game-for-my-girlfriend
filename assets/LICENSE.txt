@@ -1,2 +1,2 @@
 Texturas de Poly Haven (https://polyhaven.com), licencia CC0:
-forest_ground_04, forrest_ground_01, pine_bark, mossy_rock. Reducidas a 512 px.
+forest_ground_04, forrest_ground_01, forest_leaves_03, pine_bark, mossy_rock. Reducidas a 512 px.

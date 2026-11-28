@@ -3,11 +3,11 @@
 
 export const PRESETS = {
   baja: { maxPR: 1, minPR: 0.5, shadow: 0, shadowR: 0, post: false, bloom: false, msaa: 0, fireShadow: false,
-    grass: 520, grassR: 12, ferns: 90, treeLevels: 8, treeCards: 5, treeRows: 2, view: 70, terrainSeg: 150, cloudOct: 2, leafy: 40, rain: 500, flies: 24, atlas: 0.5, torchShadow: false, particles: 0.5, aniso: 1, far: 150 },
+    grass: 520, grassR: 12, ferns: 90, treeLevels: 8, treeCards: 5, treeRows: 2, treeDepth: 1, shrubs: 45, view: 70, terrainSeg: 150, cloudOct: 2, leafy: 40, rain: 500, flies: 24, atlas: 0.5, torchShadow: false, particles: 0.5, aniso: 1, far: 150 },
   media: { maxPR: 1.5, minPR: 0.55, shadow: 1024, shadowR: 34, post: true, bloom: false, msaa: 0, fireShadow: false,
-    grass: 1700, grassR: 18, ferns: 240, treeLevels: 11, treeCards: 5, treeRows: 3, view: 95, terrainSeg: 190, cloudOct: 3, leafy: 90, rain: 1100, flies: 40, atlas: 1, torchShadow: false, particles: 1, aniso: 2, far: 190 },
+    grass: 1700, grassR: 18, ferns: 240, treeLevels: 11, treeCards: 5, treeRows: 3, treeDepth: 1, shrubs: 120, view: 95, terrainSeg: 190, cloudOct: 3, leafy: 90, rain: 1100, flies: 40, atlas: 1, torchShadow: false, particles: 1, aniso: 2, far: 190 },
   alta: { maxPR: 2, minPR: 0.75, shadow: 2048, shadowR: 50, post: true, bloom: true, msaa: 4, fireShadow: true,
-    grass: 4200, grassR: 26, ferns: 520, treeLevels: 14, treeCards: 6, treeRows: 3, view: 140, terrainSeg: 230, cloudOct: 5, leafy: 220, rain: 2600, flies: 70, atlas: 1, torchShadow: true, particles: 1.5, aniso: 8, far: 230 },
+    grass: 4200, grassR: 26, ferns: 520, treeLevels: 14, treeCards: 6, treeRows: 3, treeDepth: 2, shrubs: 300, view: 140, terrainSeg: 230, cloudOct: 5, leafy: 220, rain: 2600, flies: 70, atlas: 1, torchShadow: true, particles: 1.5, aniso: 8, far: 230 },
 };
 
 export function pickQuality(isTouch) {
