@@ -251,7 +251,7 @@ function makeTree(R, Q, kind) {
 export function createForest(scene, tex, Q, placements, R) {
   const barkMat = new THREE.MeshLambertMaterial({ map: tex.bark.map, normalMap: tex.bark.normalMap });
   const birchMat = new THREE.MeshLambertMaterial({ map: tex.birch });
-  const leafMat = leafMaterial(tex, 0xa8b8a0, 'tree');
+  const leafMat = leafMaterial(tex, 0x86967a, 'tree');
   const depthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: tex.atlas, alphaTest: 0.4 });
   const distMat = new THREE.MeshDistanceMaterial({ map: tex.atlas, alphaTest: 0.4 });
   const variants = KINDS.map((k) => makeTree(R, Q, k));
@@ -299,7 +299,7 @@ export function createForest(scene, tex, Q, placements, R) {
 
 // ---------- Sotobosque: parches que siguen al jugador ----------
 export class Scatter {
-  constructor(scene, geo, mat, count, radius, place, seed, smin = 0.6, smax = 1.4) {
+  constructor(scene, geo, mat, count, radius, place, seed, smin = 0.6, smax = 1.4, tint = false) {
     this.R = radius; this.n = count; this.place = place; this.smin = smin; this.sr = smax - smin;
     this.mesh = new THREE.InstancedMesh(geo, mat, count);
     this.mesh.frustumCulled = false;
@@ -309,7 +309,9 @@ export class Scatter {
     let a = seed;
     const r = () => { a = (a * 16807) % 2147483647; return a / 2147483647; };
     for (let i = 0; i < count * 2; i++) this.off[i] = r() * radius * 2;
-    this.d = new THREE.Object3D();
+    this.d = new THREE.Object3D(); this.c = new THREE.Color();
+    this.tint = tint;
+    if (tint) for (let i = 0; i < count; i++) this.mesh.setColorAt(i, this.c.setRGB(1, 1, 1));
     scene.add(this.mesh);
   }
   update(px, pz) {
@@ -328,18 +330,22 @@ export class Scatter {
       d.scale.setScalar(y === null ? 0.0001 : this.smin + h * this.sr);
       d.updateMatrix();
       this.mesh.setMatrixAt(i, d.matrix);
+      if (this.tint) {   // cada mata con un verde algo distinto: más seca, más oscura, más amarilla
+        const h2 = (h * 7.31) % 1, h3 = (h * 3.77) % 1;
+        this.mesh.setColorAt(i, this.c.setRGB(0.72 + h2 * 0.5, 0.78 + h3 * 0.34, 0.5 + h2 * 0.3));
+      }
       dirty = true;
     }
-    if (dirty) this.mesh.instanceMatrix.needsUpdate = true;
+    if (dirty) { this.mesh.instanceMatrix.needsUpdate = true; if (this.tint) this.mesh.instanceColor.needsUpdate = true; }
   }
 }
 
 // Mata de pasto: quads cruzados. `rect` permite usar la celda de pasto seco.
-export function grassGeometry(rect = ATLAS.grass, n = 2) {
+export function grassGeometry(rect = ATLAS.grass, n = 3) {
   const b = new Builder();
   for (let i = 0; i < n; i++) {
     const a = i * (Math.PI / n) + 0.4;
-    b.quad(V(0, 0.24, 0), V(Math.cos(a) * 0.42, 0, Math.sin(a) * 0.42), V(0, 0.26, 0), rect, UP);
+    b.quad(V(Math.cos(a * 2.3) * 0.06, 0.25, Math.sin(a * 1.7) * 0.06), V(Math.cos(a) * 0.4, 0, Math.sin(a) * 0.4), V(Math.cos(a + 1.5) * 0.07, 0.27, Math.sin(a + 1.5) * 0.07), rect, UP);
   }
   return b.build();
 }

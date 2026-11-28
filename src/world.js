@@ -182,16 +182,23 @@ export function createWorld(scene, tex, Q) {
     if (wd > (wetOk ? 0 : -0.5)) return null;
     return vnoise(x * 0.09, z * 0.09 + 20) < 0.24 ? null : heightAt(x, z);
   };
-  const grass = new Scatter(scene, grassGeometry(), leafMaterial(tex, 0xbcc2a6, 'grass', Q.grassR), Q.grass, Q.grassR, cover(0, false), 11, 0.5, 1.3);
+  // El pasto crece tupido donde el suelo es verde (claros, bordes de sendero) y ralo bajo los árboles.
+  const meadow = (x, z, h) => {
+    const y = cover(0, false)(x, z, h);
+    if (y === null) return null;
+    const g = 0.18 + vnoise(x * 0.045 + 3, z * 0.045 + 8) * 0.8 + (1 - density(x, z)) * 0.35;
+    return g > 0.5 || h > 0.72 ? y : null;
+  };
+  const grass = new Scatter(scene, grassGeometry(ATLAS.grass, Q.treeRows > 2 ? 3 : 2), leafMaterial(tex, 0xd2d8b8, 'grass', Q.grassR), Q.grass, Q.grassR, meadow, 11, 0.45, 1.25, true);
   const fernR = Q.grassR * 1.5;
-  const ferns = new Scatter(scene, rosetteGeometry(ATLAS.fern, 8, 0.8, 0.5, 0.3, 0.4, Q.treeRows), leafMaterial(tex, 0xb4c0a4, 'grass', fernR),
+  const ferns = new Scatter(scene, rosetteGeometry(ATLAS.fern, 7, 0.42, 0.2, 0.12, 0.22, Q.treeRows), leafMaterial(tex, 0x8f9c80, 'grass', fernR),
     Q.ferns, fernR, cover(0.2, true), 23, 0.7, 1.5);
   const leafyR = Q.grassR * 1.9;
-  const leafy = new Scatter(scene, rosetteGeometry(ATLAS.bigleaf, 8, 0.95, 0.75, 0.3, 0.38, Q.treeRows), leafMaterial(tex, 0xa8b8a0, 'grass', leafyR),
-    Math.round(Q.leafy * 0.5), leafyR, (x, z, h) => (density(x, z) < 0.35 ? null : cover(0.3, true)(x, z, h)), 37, 0.45, 0.95);
+  const leafy = new Scatter(scene, rosetteGeometry(ATLAS.bigleaf, 7, 0.55, 0.36, 0.25, 0.4, Q.treeRows), leafMaterial(tex, 0x8a9a7c, 'grass', leafyR),
+    Math.round(Q.leafy * 0.5), leafyR, (x, z, h) => (density(x, z) < 0.35 ? null : cover(0.3, true)(x, z, h)), 37, 0.6, 1.3);
   // Arbustos sin fruto entre los troncos: llenan el bosque a la altura de los ojos.
   const shrubR = Q.grassR * 2.6;
-  const shrubs = new Scatter(scene, bushGeometry(rng), leafMaterial(tex, 0x9cac90, 'shrub', shrubR), Q.shrubs, shrubR,
+  const shrubs = new Scatter(scene, bushGeometry(rng), leafMaterial(tex, 0x74846a, 'shrub', shrubR), Q.shrubs, shrubR,
     (x, z, h) => (density(x, z) < 0.3 || h < 0.25 ? null : cover(0, false)(x, z, h)), 53, 1.1, 2.6);
   for (const s of [grass, ferns, leafy]) s.mesh.castShadow = false;
   shrubs.mesh.castShadow = shadows;
@@ -243,7 +250,7 @@ export function createWorld(scene, tex, Q) {
 
   // Arbustos de bayas: las rojas se comen, las oscuras son tóxicas
   const bushGeo = bushGeometry(rng);
-  const bushMat = leafMaterial(tex, 0xa8b8a0);
+  const bushMat = leafMaterial(tex, 0x7f8f72);
   const berryGeo = new THREE.SphereGeometry(0.045, 6, 5);
   const bb = new Builder();
   for (let j = 0; j < 12; j++) {
@@ -293,7 +300,7 @@ export function createWorld(scene, tex, Q) {
   }
 
   // Plantas útiles
-  const plantMat = leafMaterial(tex, 0xc0c4b0);
+  const plantMat = leafMaterial(tex, 0xa0a890);
   const plant = (type, geo, n, near, scale, extra) => {
     for (let i = 0; i < n; i++) {
       const p = spot(i < near ? 26 : far); if (!p) continue;
@@ -303,7 +310,7 @@ export function createWorld(scene, tex, Q) {
     }
   };
   plant('tinder', grassGeometry(ATLAS.dry, 3), 90, 6, 1.5, {});
-  plant('leaf', rosetteGeometry(ATLAS.bigleaf, 9, 1.05, 0.8, 0.3, 0.42), 80, 5, 0.85, { full: true, regrow: 0 });
+  plant('leaf', rosetteGeometry(ATLAS.bigleaf, 9, 0.7, 0.46, 0.25, 0.45), 80, 5, 1.0, { full: true, regrow: 0 });
   plant('herb', grassGeometry(ATLAS.herb, 3), 34, 1, 1.25, {});
 
   // Campamentos abandonados: una mochila, restos de fogata, y a veces una lata
@@ -390,7 +397,7 @@ export function createWorld(scene, tex, Q) {
   }
 
   const shelters = [];
-  const leafRoofMat = leafMaterial(tex, 0x98a888);
+  const leafRoofMat = leafMaterial(tex, 0x7c8a6c);
   function buildShelter(x, z, yaw) {
     // Media agua: dos horcones, un travesaño y varas apoyadas, tapadas con hojas grandes.
     const wood = new Builder(), roof = new Builder();

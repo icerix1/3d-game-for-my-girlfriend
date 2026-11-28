@@ -106,10 +106,10 @@ un evento (`snap`, `silence`, `follow`, `knock`, `flicker`, `firelie`,
 - `src/survival.js`: necesidades, mochila, heridas, enfermedades, panel del cuerpo.
 - `src/hands.js`: brazos en primera persona.
 - `src/fauna.js`: pájaros, ciervo y ojos en la oscuridad.
-- `src/textures.js`: carga de texturas y atlas de vegetación dibujado por código.
+- `src/textures.js`: carga de texturas y del atlas de vegetación (fotos de hojas reales).
 - `src/quality.js`: niveles de calidad.
 - `src/audio.js`: sonido grabado y sintetizado, posicional.
 - `src/mind.js`: los eventos de cordura.
 - `vendor/`: Three.js r170 y sus pases de postprocesado (licencia MIT).
-- `assets/`: texturas de Poly Haven y sonidos de Freesound, todos CC0
+- `assets/`: texturas de Poly Haven, hojas de ambientCG y sonidos de Freesound, todos CC0
   (créditos en `assets/LICENSE.txt` y `assets/snd/CREDITS.txt`).
