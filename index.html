@@ -17,7 +17,7 @@
     <div id="goal"></div>
     <div id="gauges"></div>
     <div id="status"></div>
-    <div id="pack"><div id="inv"></div><div id="weight"><i></i></div></div>
+    <div id="packbar"><div id="inv"></div><div id="weight"><i></i></div></div>
   </div>
 
   <div id="cross" hidden></div>
@@ -41,6 +41,11 @@
       <svg viewBox="0 0 24 24"><path d="M5 4.5h11a3 3 0 0 1 3 3v12H8a3 3 0 0 1-3-3zM5 16.5a3 3 0 0 1 3-3h11M9 8h6M9 11h4"/></svg>
       <kbd>N</kbd>
     </button>
+    <button data-a="pack" id="q-pack" aria-label="Mochila">
+      <svg class="ring" viewBox="0 0 48 48"><circle cx="24" cy="24" r="21.5"/></svg>
+      <svg viewBox="0 0 24 24"><path d="M7 8.5a5 5 0 0 1 10 0V19a1.5 1.5 0 0 1-1.500 1.500h-7A1.5 1.5 0 0 1 7 19zM9.500 4.800V3.500h5v1.300M9 13h6v4H9zM7 10h10"/></svg>
+      <kbd>I</kbd>
+    </button>
     <button data-a="run" id="q-run" class="mob-only" aria-label="Correr">
       <svg class="ring" viewBox="0 0 48 48"><circle cx="24" cy="24" r="21.5"/></svg>
       <svg viewBox="0 0 24 24"><path d="M5 6l6 6-6 6M12.5 6l6 6-6 6"/></svg>
@@ -61,10 +66,19 @@
   <!-- Libreta: notas encontradas -->
   <div id="notes" hidden>
     <div class="note">
-      <h2>Lo que dejó escrito</h2>
+      <div id="tabs"><button id="tab-notas" class="on">Notas</button><button id="tab-mapa">Mapa</button></div>
       <p id="note-text"></p>
+      <canvas id="map" width="640" height="640" hidden></canvas>
       <div id="note-nav"><button id="note-prev" class="tag">Anterior</button><span id="note-count"></span><button id="note-next" class="tag">Siguiente</button></div>
       <button id="notes-close" class="tag">Cerrar</button>
+    </div>
+  </div>
+  <!-- Libreta: fabricar y comer -->
+  <div id="pack" hidden>
+    <div class="note">
+      <h2>Mochila</h2>
+      <div id="pack-list"></div>
+      <button id="pack-close" class="tag">Cerrar</button>
     </div>
   </div>
   <div id="fade"></div>
@@ -80,8 +94,9 @@
         <li>Comé <b>bayas</b> y <b>hongos</b>, pero mirá bien cuáles. Hervir el agua evita enfermarte.</li>
         <li>Revisate el <b>cuerpo</b>: cortes, sanguijuelas e infecciones se tratan con hojas y hierbas.</li>
         <li>En la oscuridad baja la <b>cordura</b>. No hay nadie más en el bosque.</li>
+        <li>En la <b>mochila</b> se fabrica: fogata, refugio, filo, lanza, antorcha, marcas.</li>
         <li>Alguien acampó acá antes. Sus <b>notas</b> dicen por dónde se sale.</li>
-        <li class="pc">WASD moverse · Shift correr · E usar · F linterna · B cuerpo · N notas · Q fogata · T refugio · R dormir</li>
+        <li class="pc">WASD moverse · Shift correr · E usar · F linterna · I mochila · B cuerpo · N notas · M mapa · R dormir</li>
         <li class="mob">Mitad izquierda: moverse · Mitad derecha: mirar · Botones: acciones</li>
       </ul>
       <p class="hint">Se juega mejor con auriculares.</p>
@@ -93,6 +108,7 @@
           <option value="alta">Altos</option>
         </select></label></p>
       <button id="start" class="tag big">Empezar</button>
+      <p><button id="newgame" class="tag ghost" hidden>Nueva partida</button></p>
     </div>
   </div>
 

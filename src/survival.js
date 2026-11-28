@@ -6,6 +6,8 @@ const lerp = (a, b, t) => a + (b - a) * t;
 export const ITEMS = {
   palo: { name: 'Palos', w: 0.4 }, lena: { name: 'Leña', w: 2 }, yesca: { name: 'Yesca', w: 0.1 },
   hoja: { name: 'Hojas', w: 0.1 }, hierba: { name: 'Hierbas', w: 0.1 }, pila: { name: 'Pilas', w: 0.1 },
+  piedra: { name: 'Piedras', w: 0.5 }, antorcha: { name: 'Antorchas', w: 0.5 },
+  pescado: { name: 'Pescado crudo', w: 0.4 }, pescadoC: { name: 'Pescado asado', w: 0.4 }, hongo: { name: 'Hongos', w: 0.05 }, hongoC: { name: 'Hongos asados', w: 0.05 },
 };
 export const PARTS = ['Brazo izq.', 'Brazo der.', 'Pierna izq.', 'Pierna der.'];
 const MAX_W = 10;
@@ -14,7 +16,9 @@ export class Survival {
   constructor(msg) {
     this.msg = msg;
     this.stats = { health: 100, hunger: 70, thirst: 60, energy: 80, warmth: 60, sanity: 85, stamina: 100 };
-    this.inv = { palo: 0, lena: 0, yesca: 0, hoja: 0, hierba: 0, pila: 0 };
+    this.inv = { palo: 0, lena: 0, yesca: 0, hoja: 0, hierba: 0, pila: 0, piedra: 0, antorcha: 0, pescado: 0, pescadoC: 0, hongo: 0, hongoC: 0 };
+    this.tools = { filo: false, lanza: false };
+    this.toxicMush = 0;         // cuántos de los hongos que llevás son de los malos (no se nota a simple vista)
     this.can = null;            // null | 'vacia' | 'sucia' | 'limpia'
     this.wounds = [];           // { part, type: 'cut'|'leech', t, bandaged, infected, x, y }
     this.poison = 0; this.parasites = 0;
@@ -66,6 +70,7 @@ export class Survival {
     if (this.wounds.some((w) => w.type === 'cut' && !w.bandaged)) s.push('Sangrando');
     if (this.wounds.some((w) => w.infected)) s.push('Infección');
     if (this.wounds.some((w) => w.type === 'leech')) s.push('Sanguijuelas');
+    if (this.fever) s.push('Fiebre');
     if (this.poison > 0) s.push('Envenenado');
     if (this.parasites > 0) s.push('Parásitos');
     if (this.wet > 0.35) s.push('Mojado');
@@ -73,6 +78,29 @@ export class Survival {
     return s;
   }
   get fever() { return this.parasites > 0 || this.wounds.some((w) => w.infected); }
+
+  // Guardado: todo lo que hace falta para retomar la partida.
+  save() {
+    return { stats: { ...this.stats }, inv: { ...this.inv }, tools: { ...this.tools }, can: this.can, wounds: this.wounds, poison: this.poison, parasites: this.parasites,
+      poisonIn: this.poisonIn || 0, parasiteIn: this.parasiteIn || 0, wet: this.wet, toxicMush: this.toxicMush };
+  }
+  load(d) {
+    Object.assign(this.stats, d.stats); Object.assign(this.inv, d.inv); Object.assign(this.tools, d.tools);
+    this.can = d.can; this.wounds = d.wounds || []; this.poison = d.poison; this.parasites = d.parasites;
+    this.poisonIn = d.poisonIn; this.parasiteIn = d.parasiteIn; this.wet = d.wet; this.toxicMush = d.toxicMush || 0; this.dirty = true;
+  }
+  // Dormir baja la fiebre y limpia el estómago.
+  rest(hours) {
+    const sick = this.parasites > 0 || this.poison > 0;
+    this.parasites = Math.max(0, this.parasites - hours * 25); this.poison = Math.max(0, this.poison - hours * 30);
+    return sick && this.parasites <= 0 && this.poison <= 0;
+  }
+  // Comer un hongo de la mochila: puede tocarte uno de los malos.
+  mushroomIsBad() {
+    const n = this.inv.hongo + this.inv.hongoC, bad = n > 0 && Math.random() < this.toxicMush / n;
+    if (bad) this.toxicMush--;
+    return bad;
+  }
 
   // ---------- comer y beber ----------
   eat(amount, toxic) {

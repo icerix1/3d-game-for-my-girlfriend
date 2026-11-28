@@ -26,8 +26,10 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
 | Usar / agarrar / comer / beber | E | Botón |
 | Segunda acción (leña, llenar lata) / hervir | G / H | Botón |
 | Beber de la lata | V | Botón |
-| Hacer fogata (3 palos) | Q | Botón |
-| Armar refugio | T | Botón |
+| Mochila: fabricar y comer | I | Botón de la mochila |
+| Pescar / asar | K | Botón |
+| Antorcha | X | Botón |
+| Notas / mapa | N / M | Botón de la libreta |
 | Revisar el cuerpo | B | Botón de la figura |
 | Dormir (junto al fuego) | R | Botón |
 | Linterna | F | Botón de la linterna |
@@ -69,6 +71,22 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
 **Manos**
 - Modelo con esqueleto: sostienen la linterna, y muestran lo que agarrás,
   comés o tomás. Al encender el fuego o armar el refugio trabajan las dos.
+
+**Mochila (tecla I)**
+- Fabricar: fogata, refugio, filo de piedra (2 piedras), lanza (1 palo y un
+  filo), antorcha (1 palo y 1 yesca) y pilas de piedras para marcar el camino.
+- El filo evita astillarte al juntar leña. La lanza sirve para pescar en la
+  laguna (K); pican más al amanecer y al atardecer.
+- La antorcha se enciende en una fogata (X), alumbra menos que la linterna y
+  se consume, pero no gasta pilas. Ocupa la misma mano que la linterna.
+- En la fogata se asan pescado y hongos (K): asados alimentan mucho más.
+- Dormir baja la fiebre y cura intoxicaciones y parásitos.
+
+**Mapa y guardado**
+- La libreta (N) tiene un mapa (M) que se completa con lo que recorrés:
+  senderos, arroyo, laguna, campamentos, tus fogatas, refugios y marcas.
+- La partida se guarda sola en el dispositivo cada 15 segundos y al salir.
+  El menú ofrece continuarla o empezar de nuevo; morir o escapar la borra.
 
 **Terror**
 - La cordura baja en la oscuridad. Con cordura baja aparecen pasos que copian

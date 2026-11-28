@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { createWorld, heightAt, waterDepth } from './world.js';
+import { createWorld, heightAt, waterDepth, WORLD } from './world.js';
+import { PATHS, STREAM, ROAD } from './terrain.js';
 import { GameAudio } from './audio.js';
 import { Mind } from './mind.js';
 import { pickQuality, saveQuality } from './quality.js';
@@ -39,6 +40,10 @@ torch.position.set(0.19, -0.13, -0.58);
 torch.target.position.set(0.02, -0.02, -2);
 if (Q.torchShadow) { torch.castShadow = true; torch.shadow.mapSize.set(512, 512); torch.shadow.camera.near = 0.6; torch.shadow.camera.far = 40; torch.shadow.bias = -0.002; }
 camera.add(torch, torch.target);
+// Luz de la antorcha: existe siempre (apagada) para no recompilar materiales al encenderla.
+const brandLight = new THREE.PointLight(0xff9a4a, 0, 15, 1.5);
+brandLight.position.set(0.25, 0.12, -0.5);
+camera.add(brandLight);
 
 const tex = loadTextures(Math.min(Q.aniso, renderer.capabilities.getMaxAnisotropy()), Q.atlas);
 const world = createWorld(scene, tex, Q);
@@ -103,7 +108,7 @@ const game = {
   player: { pos: new THREE.Vector3(0, 0, 0), yaw: -2.2, pitch: 0 },
   stats: surv.stats,
   time: 16.5, dayN: 1, alive: 0,
-  lightOn: false, battery: 100, flicker: 0,
+  lightOn: false, battery: 100, flicker: 0, brand: 0,
   running: false, paused: false, sleeping: false, bodyOpen: false, busy: null,
 };
 if (params.has('cordura')) game.stats.sanity = +params.get('cordura');
@@ -116,6 +121,7 @@ game.step = (n) => { for (let i = 0; i < n && game.running; i++) update(0.05); i
 const { player, stats } = game;
 const inv = surv.inv;
 const fwd = new THREE.Vector3(), fwd3 = new THREE.Vector3(), tmpV = new THREE.Vector3();
+let seenT = 0, saveT = 15;
 let stepDist = 0, bob = 0, target = null, tSec = 0, lastYaw = player.yaw, lastPitch = 0, pitchRate = 0, roll = 0, sprintToggle = false;
 let breathT = 2, waterT = 0, water = null, leechWarn = 0;
 
@@ -123,7 +129,7 @@ let breathT = 2, waterT = 0, water = null, leechWarn = 0;
 const keys = new Set();
 const input = { x: 0, y: 0 };
 let locked = false, everLocked = false, dragging = false;
-const KEYMAP = { KeyN: 'notes', KeyE: 'use', KeyG: 'alt', KeyH: 'boil', KeyQ: 'fire', KeyT: 'shelter', KeyR: 'sleep', KeyF: 'light', KeyB: 'body', KeyV: 'sip' };
+const KEYMAP = { KeyI: 'pack', KeyM: 'map', KeyK: 'k', KeyX: 'brand', KeyN: 'notes', KeyE: 'use', KeyG: 'alt', KeyH: 'boil', KeyQ: 'fire', KeyT: 'shelter', KeyR: 'sleep', KeyF: 'light', KeyB: 'body', KeyV: 'sip' };
 
 addEventListener('keydown', (e) => {
   keys.add(e.code);
@@ -188,8 +194,10 @@ document.addEventListener('mousemove', (e) => { if (locked) look(e.movementX, e.
 addEventListener('contextmenu', (e) => e.preventDefault());
 
 // ---------- Acciones ----------
+const inPond = () => Math.hypot(player.pos.x - WORLD.pond.x, player.pos.z - WORLD.pond.z) < WORLD.pond.r + 1;
 const USE_LABEL = {
-  stick: 'Agarrar palo', bush: 'Comer bayas', mushroom: 'Comer hongos', tinder: 'Juntar pasto seco (yesca)',
+  stone: 'Agarrar piedra',
+  stick: 'Agarrar palo', bush: 'Comer bayas', mushroom: 'Juntar hongos', tinder: 'Juntar pasto seco (yesca)',
   leaf: 'Cortar hojas', herb: 'Juntar hierba', can: 'Agarrar lata', pack: 'Revisar mochila', log: 'Juntar leña', water: 'Beber',
 };
 function availableActions() {
@@ -203,17 +211,20 @@ function availableActions() {
         if (inv.palo > 0) a.push(['use', 'Echar un palo', 'E']);
         if (inv.lena > 0) a.push(['alt', 'Echar leña', 'G']);
         if (surv.can === 'sucia') a.push(['boil', 'Hervir el agua', 'H']);
+        const raw = inv.pescado > 0 ? 'pescado' : inv.hongo > 0 ? 'hongos' : null;
+        if (raw) a.push(['k', 'Asar ' + raw, 'K']);
+        if (inv.antorcha > 0 && !game.brand) a.push(['brand', 'Encender antorcha', 'X']);
       }
     } else {
       a.push(['use', USE_LABEL[target.type], 'E']);
       if (target.type === 'water' && surv.can && surv.can !== 'limpia') a.push(['alt', 'Llenar la lata', 'G']);
+      if (target.type === 'water' && surv.tools.lanza && inPond()) a.push(['k', 'Pescar', 'K']);
     }
   }
   const lit = target && target.type === 'fire' && target.fire.fuel > 0;
   if (lit || world.sheltered(player.pos)) a.push(['sleep', 'Dormir', 'R']);
   if (surv.can === 'sucia' || surv.can === 'limpia') a.push(['sip', surv.can === 'limpia' ? 'Beber de la lata' : 'Beber de la lata (sin hervir)', 'V']);
-  if (inv.palo >= 3) a.push(['fire', 'Hacer fogata (3 palos)', 'Q']);
-  if (inv.palo >= 6 && inv.hoja >= 6) a.push(['shelter', 'Armar refugio (6 palos, 6 hojas)', 'T']);
+  if (game.brand > 0) a.push(['brand', 'Apagar antorcha', 'X']);
   return a;
 }
 let actionSig = '';
@@ -263,10 +274,13 @@ function lightFire(f) {
 
 function doAction(id) {
   if (game.sleeping || !game.running) return;
-  if (id === 'body') { if (game.notesOpen) toggleNotes(); return toggleBody(); }
-  if (id === 'notes') { if (game.bodyOpen && !game.notesOpen) toggleBody(); return toggleNotes(); }
+  if (id === 'body') return togglePanel('body');
+  if (id === 'notes') return togglePanel('notes');
+  if (id === 'pack') return togglePanel('pack');
+  if (id === 'map') return openPanel(game.panel === 'notes' && noteTab === 'mapa' ? null : 'notes', { tab: 'mapa' });
   if (id === 'run') { sprintToggle = !sprintToggle; $('q-run').classList.toggle('on', sprintToggle); return; }
   if (id === 'light') {
+    if (game.brand > 0) { msg('Tenés la antorcha en esa mano.'); return; }
     if (!game.lightOn && game.battery <= 0 && inv.pila < 1) { msg('La linterna no tiene pilas.'); return; }
     game.lightOn = !game.lightOn; audio.pickup(); return;
   }
@@ -304,6 +318,33 @@ function doAction(id) {
     surv.drink(40, surv.can === 'limpia'); surv.can = 'vacia'; audio.drink(); hands.drink('can');
     return;
   }
+  if (id === 'brand') {
+    if (game.brand > 0) { game.brand = 0; msg('Apagaste la antorcha. Ya no sirve.'); return; }
+    if (inv.antorcha < 1) { msg('No tenés antorchas. Se arman con un palo y yesca.'); return; }
+    const lf = world.litFire(player.pos);
+    if (!lf || lf.dist > 3.4) { msg('Necesitás una fogata encendida para prenderla.'); return; }
+    inv.antorcha--; game.brand = 170; game.lightOn = false; audio.strike();
+    return;
+  }
+  if (id === 'k') {
+    if (target && target.type === 'fire' && target.fire.fuel > 0) {
+      const raw = inv.pescado > 0 ? 'pescado' : inv.hongo > 0 ? 'hongo' : null;
+      if (!raw) return;
+      startBusy('Asando…', 6, () => {
+        if (inv[raw] < 1) return;
+        inv[raw]--; inv[raw + 'C']++;
+        msg(raw === 'pescado' ? 'El pescado está listo.' : 'Los hongos están listos.');
+      }, raw === 'pescado' ? 'fish' : 'mushroom');
+    } else if (target && target.type === 'water' && surv.tools.lanza && inPond()) {
+      startBusy('Pescando…', 6, () => {
+        surv.wet = Math.max(surv.wet, 0.5);
+        const good = (game.time > 5 && game.time < 8.5) || (game.time > 17 && game.time < 20.5);   // pican más al amanecer y al atardecer
+        if (Math.random() < (good ? 0.7 : 0.42)) { if (surv.add('pescado')) { hands.take('fish'); msg('Ensartaste uno.'); } }
+        else msg('Se te escapó.');
+      });
+    }
+    return;
+  }
   if (!target) return;
   const it = target.item;
 
@@ -329,6 +370,7 @@ function doAction(id) {
     case 'stick': take('palo', 'stick'); break;
     case 'tinder': take('yesca', 'tinder'); break;
     case 'herb': take('hierba', 'herb'); break;
+    case 'stone': take('piedra', 'stone'); break;
     case 'leaf':
       if (!surv.add('hoja', 3)) break;
       it.full = false; it.regrow = HOUR * 20; it.mesh.scale.multiplyScalar(0.5); it.mesh.updateMatrix(); audio.pickup(); hands.take('leaf', at);
@@ -337,7 +379,7 @@ function doAction(id) {
       if (it.left <= 0) { msg('A este tronco no le queda leña suelta.'); break; }
       if (!surv.add('lena')) break;
       it.left--; audio.pickup(); hands.take('log', at);
-      if (Math.random() < 0.12) { surv.hurt('cut', false); msg('Te clavaste una astilla en el brazo.'); }
+      if (!surv.tools.filo && Math.random() < 0.12) { surv.hurt('cut', false); msg('Te clavaste una astilla en el brazo.'); }
       break;
     case 'can':
       if (surv.can) { msg('Ya tenés una lata.'); break; }
@@ -359,9 +401,7 @@ function doAction(id) {
       if (it.toxic) msg('Estas bayas eran más oscuras. Tienen un gusto amargo.');
       break;
     case 'mushroom':
-      it.alive = false;
-      surv.eat(13, it.toxic); hands.eat('mushroom', at, () => { it.mesh.visible = false; audio.eat(); });
-      if (it.toxic) msg('Tenían pintas claras en el sombrero. Saben raro.');
+      if (take('hongo', 'mushroom') && it.toxic) surv.toxicMush++;
       break;
   }
 }
@@ -373,41 +413,185 @@ const NOTES = [
   'Día 9. Ya no duermo sin fuego. Con el fuego prendido el bosque se calla. Encontré marcas mías en árboles que no conozco. Dejo la mochila: pesa demasiado. Voy a volver por ella.',
   'Último. Desde la loma vi la ruta. Está al final del sendero largo, el que se aleja de la laguna hacia donde se pone el sol. Nunca hubo nadie siguiéndome. Era yo, sin dormir y sin comer. Si leés esto: comé, dormí, y caminá de día.',
 ];
-game.notes = []; game.notesOpen = false;
-let notePage = 0;
-function drawNotes() {
-  const n = game.notes.length;
-  $('note-text').textContent = n ? game.notes[notePage] : 'Todavía no encontraste nada escrito.';
-  $('note-nav').hidden = n < 2;
-  $('note-count').textContent = `${notePage + 1} / ${n}`;
+game.notes = []; game.notesOpen = false; game.panel = null;
+let notePage = 0, noteTab = 'notas';
+
+// Paneles (cuerpo, libreta, mochila): uno abierto a la vez.
+function openPanel(name, arg) {
+  for (const id of ['body', 'notes', 'pack']) $(id).hidden = id !== name;
+  game.panel = name; game.bodyOpen = !!name; game.notesOpen = name === 'notes';
+  if (name === 'body') surv.dirty = true;
+  if (name === 'notes') {
+    noteTab = (arg && arg.tab) || 'notas';
+    notePage = arg && arg.page !== undefined ? arg.page : Math.max(0, game.notes.length - 1);
+    drawNotes();
+  }
+  if (name === 'pack') drawPack();
+  if (name) { if (document.exitPointerLock && locked) document.exitPointerLock(); } else lockPointer();
 }
-function toggleNotes(page) {
-  game.notesOpen = !game.notesOpen; game.bodyOpen = game.notesOpen;   // bodyOpen = hay un panel abierto
-  $('notes').hidden = !game.notesOpen;
-  if (game.notesOpen) { notePage = page ?? Math.max(0, game.notes.length - 1); drawNotes(); if (document.exitPointerLock && locked) document.exitPointerLock(); }
-  else lockPointer();
+const togglePanel = (name) => openPanel(game.panel === name ? null : name);
+const toggleBody = () => togglePanel('body');
+
+function drawNotes() {
+  const n = game.notes.length, map = noteTab === 'mapa';
+  $('tab-notas').classList.toggle('on', !map); $('tab-mapa').classList.toggle('on', map);
+  $('map').hidden = !map; $('note-text').hidden = map;
+  $('note-text').textContent = n ? game.notes[notePage] : 'Todavía no encontraste nada escrito.';
+  $('note-nav').hidden = map || n < 2;
+  $('note-count').textContent = `${notePage + 1} / ${n}`;
+  if (map) drawMap();
 }
 function findNote() {
   const text = NOTES[game.notes.length];
   if (!text) { msg('La mochila está vacía.'); return; }
   game.notes.push(text);
-  toggleNotes(game.notes.length - 1);
+  openPanel('notes', { page: game.notes.length - 1 });
 }
-$('notes-close').onclick = () => toggleNotes();
+$('notes-close').onclick = () => openPanel(null);
 $('note-prev').onclick = () => { notePage = Math.max(0, notePage - 1); drawNotes(); };
 $('note-next').onclick = () => { notePage = Math.min(game.notes.length - 1, notePage + 1); drawNotes(); };
-
-function toggleBody() {
-  game.bodyOpen = !game.bodyOpen;
-  $('body').hidden = !game.bodyOpen;
-  if (game.bodyOpen) { surv.dirty = true; if (document.exitPointerLock && locked) document.exitPointerLock(); }
-  else lockPointer();
-}
-$('body-close').onclick = toggleBody;
+$('tab-notas').onclick = () => { noteTab = 'notas'; drawNotes(); };
+$('tab-mapa').onclick = () => { noteTab = 'mapa'; drawNotes(); };
+$('body-close').onclick = () => openPanel(null);
+$('pack-close').onclick = () => openPanel(null);
 function drawBody() {
   renderBody(surv, $('limbs'), (i) => { const r = surv.treat(i); if (r) msg(r); audio.pickup(); });
   $('body-info').textContent = bodySummary(surv);
 }
+
+// ---------- Mapa: se va dibujando con lo que recorriste ----------
+const seen = new Uint8Array(400);   // grilla de 20 x 20 celdas de 20 m
+const cellOf = (x, z) => Math.min(19, Math.max(0, Math.floor((x + 200) / 20))) + 20 * Math.min(19, Math.max(0, Math.floor((z + 200) / 20)));
+function reveal() {
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) seen[cellOf(player.pos.x + i * 20, player.pos.z + j * 20)] = 1;
+}
+function drawMap() {
+  const cv = $('map'), g = cv.getContext('2d'), S = cv.width / 400, m = (v) => (v + 200) * S;
+  g.fillStyle = '#cdbf9c'; g.fillRect(0, 0, cv.width, cv.height);
+  g.fillStyle = '#e4d9bb';
+  for (let i = 0; i < 400; i++) if (seen[i]) g.fillRect((i % 20) * 20 * S - 1, Math.floor(i / 20) * 20 * S - 1, 20 * S + 2, 20 * S + 2);
+  const known = (x, z) => seen[cellOf(x, z)];
+  const trace = (line, color, width, dash) => {
+    g.strokeStyle = color; g.lineWidth = width; g.setLineDash(dash || []); g.lineCap = 'round';
+    for (let i = 1; i < line.pts.length; i++) {
+      const a = line.pts[i - 1], b = line.pts[i], n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 4);
+      for (let k = 0; k < n; k++) {
+        const x0 = a.x + ((b.x - a.x) * k) / n, z0 = a.z + ((b.z - a.z) * k) / n, x1 = a.x + ((b.x - a.x) * (k + 1)) / n, z1 = a.z + ((b.z - a.z) * (k + 1)) / n;
+        if (!known((x0 + x1) / 2, (z0 + z1) / 2)) continue;
+        g.beginPath(); g.moveTo(m(x0), m(z0)); g.lineTo(m(x1), m(z1)); g.stroke();
+      }
+    }
+    g.setLineDash([]);
+  };
+  const label = (t, x, z, size = 15) => { g.font = `italic ${size}px Georgia, serif`; g.fillStyle = '#3a2f20'; g.fillText(t, m(x), m(z)); };
+  for (const pth of PATHS) if (pth !== ROAD) trace(pth, '#8a6b45', 2.5, [6, 6]);
+  trace(STREAM, '#5d7f8e', 4);
+  trace(ROAD, '#3c3a38', 7);
+  if (known(WORLD.pond.x, WORLD.pond.z)) {
+    g.fillStyle = '#7f9aa3'; g.beginPath(); g.arc(m(WORLD.pond.x), m(WORLD.pond.z), WORLD.pond.r * S * 0.9, 0, 6.3); g.fill();
+    label('laguna', WORLD.pond.x - 14, WORLD.pond.z + 34);
+  }
+  const rd = ROAD.pts[8];
+  if (known(rd.x, rd.z)) label('ruta', rd.x + 6, rd.z - 6, 17);
+  g.strokeStyle = '#3a2f20'; g.fillStyle = '#3a2f20'; g.lineWidth = 2;
+  for (const c of world.camps) if (known(c.x, c.z)) { g.beginPath(); g.moveTo(m(c.x) - 8, m(c.z) + 6); g.lineTo(m(c.x), m(c.z) - 8); g.lineTo(m(c.x) + 8, m(c.z) + 6); g.closePath(); g.stroke(); }
+  for (const s of world.shelters) { g.beginPath(); g.moveTo(m(s.x) - 7, m(s.z) + 5); g.lineTo(m(s.x), m(s.z) - 6); g.lineTo(m(s.x) + 7, m(s.z) + 5); g.stroke(); }
+  for (const c of world.cairns) for (let k = 0; k < 3; k++) { g.beginPath(); g.arc(m(c.position.x), m(c.position.z) - k * 4, 3.2 - k * 0.8, 0, 6.3); g.fill(); }
+  g.fillStyle = '#a8402c';
+  for (const f of world.fires) { g.beginPath(); g.arc(m(f.x), m(f.z), 4.5, 0, 6.3); g.fill(); }
+  // vos
+  const px = m(player.pos.x), pz = m(player.pos.z);
+  g.strokeStyle = '#a8402c'; g.lineWidth = 3;
+  g.beginPath(); g.moveTo(px - 7, pz - 7); g.lineTo(px + 7, pz + 7); g.moveTo(px + 7, pz - 7); g.lineTo(px - 7, pz + 7); g.stroke();
+  // norte
+  g.strokeStyle = '#3a2f20'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(cv.width - 30, 58); g.lineTo(cv.width - 30, 22); g.lineTo(cv.width - 37, 34); g.moveTo(cv.width - 30, 22); g.lineTo(cv.width - 23, 34); g.stroke();
+  label('N', -200 + (cv.width - 36) / S, -200 + 78 / S, 16);
+}
+
+// ---------- Mochila: fabricar y comer ----------
+const RECIPES = [
+  ['Fogata', '3 palos', () => inv.palo >= 3, () => { openPanel(null); doAction('fire'); }],
+  ['Refugio', '6 palos y 6 hojas', () => inv.palo >= 6 && inv.hoja >= 6, () => { openPanel(null); doAction('shelter'); }],
+  ['Filo de piedra', '2 piedras', () => inv.piedra >= 2 && !surv.tools.filo, () => { inv.piedra -= 2; surv.tools.filo = true; msg('Tallaste un filo. Cortar leña ya no te lastima.'); }],
+  ['Lanza', '1 palo, y tener un filo', () => inv.palo >= 1 && surv.tools.filo && !surv.tools.lanza, () => { inv.palo--; surv.tools.lanza = true; msg('Afilaste una lanza. Sirve para pescar en la laguna.'); }],
+  ['Antorcha', '1 palo y 1 yesca', () => inv.palo >= 1 && inv.yesca >= 1, () => { inv.palo--; inv.yesca--; inv.antorcha++; msg('Armaste una antorcha. Se enciende en una fogata.'); }],
+  ['Pila de piedras', '3 piedras', () => inv.piedra >= 3, () => {
+    inv.piedra -= 3; world.addCairn(player.pos.x + fwd.x * 1.6, player.pos.z + fwd.z * 1.6, true);
+    openPanel(null); msg('Dejaste una marca. Queda anotada en el mapa.');
+  }],
+];
+const FOODS = [
+  ['pescadoC', 'Pescado asado', () => surv.eat(45, false)],
+  ['pescado', 'Pescado crudo', () => { surv.eat(12, false); if (Math.random() < 0.5) surv.parasiteIn = 25; msg('Crudo. Ojalá no te caiga mal.'); }],
+  ['hongoC', 'Hongos asados', (bad) => surv.eat(22, bad)],
+  ['hongo', 'Hongos', (bad) => surv.eat(13, bad)],
+];
+function drawPack() {
+  const box = $('pack-list');
+  box.textContent = '';
+  const row = (name, detail, ok, run, verb) => {
+    const b = document.createElement('button');
+    b.className = 'rec'; b.disabled = !ok;
+    b.innerHTML = `<b>${name}</b><span>${detail}</span><i>${verb}</i>`;
+    b.onclick = () => { run(); audio.pickup(); if (game.panel === 'pack') drawPack(); };
+    box.appendChild(b);
+  };
+  const head = (t) => { const h = document.createElement('h3'); h.textContent = t; box.appendChild(h); };
+  const tools = [surv.tools.filo && 'filo de piedra', surv.tools.lanza && 'lanza'].filter(Boolean);
+  head('Fabricar');
+  for (const [name, need, ok, run] of RECIPES) {
+    const done = (name === 'Filo de piedra' && surv.tools.filo) || (name === 'Lanza' && surv.tools.lanza);
+    if (!done) row(name, need, ok(), run, 'Hacer');
+  }
+  if (tools.length) { const pp = document.createElement('p'); pp.textContent = 'Tenés: ' + tools.join(', ') + '.'; box.appendChild(pp); }
+  const foods = FOODS.filter(([k]) => inv[k] > 0);
+  if (foods.length) head('Comer');
+  for (const [k, name, eat] of foods) row(name, `tenés ${inv[k]}`, true, () => { const bad = k.startsWith('hongo') && surv.mushroomIsBad(); inv[k]--; eat(bad); audio.eat(); }, 'Comer');
+}
+
+// ---------- Guardado ----------
+const SAVE_KEY = 'nadie-mas-1';
+function saveGame() {
+  if (!game.running) return;
+  const gone = [], empty = [], logs = [];
+  world.items.forEach((it, i) => {
+    if (!it.alive) gone.push(i); else if (it.full === false) empty.push([i, Math.round(it.regrow)]);
+    if (it.left !== undefined && it.left < 3) logs.push([i, it.left]);
+  });
+  const data = {
+    v: 1, time: game.time, dayN: game.dayN, alive: game.alive, pos: [player.pos.x, player.pos.z, player.yaw], battery: game.battery, brand: game.brand, notes: game.notes.length,
+    surv: surv.save(), weather: [weather.kind, weather.left, weather.cloud, weather.rain, weather.wind],
+    fires: world.fires.map((f) => [f.x, f.z, f.fuel]), shelters: world.shelters.map((sh) => [sh.x, sh.z, sh.yaw]),
+    cairns: world.cairns.map((c) => [c.position.x, c.position.z, c.userData.mine ? 1 : 0]), gone, empty, logs, seen: Array.from(seen).join(''),
+  };
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch { /* sin almacenamiento: se juega sin guardar */ }
+}
+function clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch { /* nada */ } }
+function loadGame() {
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch { return false; }
+  if (!d || d.v !== 1) return false;
+  game.time = d.time; game.dayN = d.dayN; game.alive = d.alive; game.battery = d.battery; game.brand = d.brand || 0;
+  player.pos.x = d.pos[0]; player.pos.z = d.pos[1]; player.yaw = d.pos[2];
+  surv.load(d.surv);
+  [weather.kind, weather.left, weather.cloud, weather.rain, weather.wind] = d.weather;
+  game.notes = NOTES.slice(0, d.notes);
+  for (const [x, z, fuel] of d.fires) world.buildFire(x, z).fuel = fuel;
+  for (const [x, z, yaw] of d.shelters) world.buildShelter(x, z, yaw);
+  for (const [x, z, mine] of d.cairns) world.addCairn(x, z, !!mine);
+  for (const i of d.gone) { const it = world.items[i]; if (it) { it.alive = false; it.mesh.visible = false; } }
+  for (const [i, regrow] of d.empty) {
+    const it = world.items[i]; if (!it) continue;
+    it.full = false; it.regrow = regrow;
+    if (it.part) it.part.visible = false; else { it.mesh.scale.multiplyScalar(0.5); it.mesh.updateMatrix(); }
+  }
+  for (const [i, left] of d.logs) if (world.items[i]) world.items[i].left = left;
+  for (let i = 0; i < 400; i++) seen[i] = d.seen[i] === '1' ? 1 : 0;
+  return true;
+}
+addEventListener('pagehide', saveGame);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); });
 
 function sleep(fire) {
   game.sleeping = true;
@@ -426,6 +610,7 @@ function sleep(fire) {
     stats.thirst = clamp(stats.thirst - hours * 3.5);
     stats.sanity = clamp(stats.sanity + (disturbed ? 3 : hours * (roofed ? 6 : 5)));
     stats.stamina = 100;
+    if (surv.rest(hours)) setTimeout(() => msg('La fiebre bajó. Te sentís mejor.'), 3000);
     if (fire) { stats.warmth = clamp(Math.max(stats.warmth, 55)); fire.fuel = Math.max(0, fire.fuel - hours * 14); }
     else if (night) stats.warmth = clamp(stats.warmth - 25);
     if (soaked) { surv.wet = 1; stats.warmth = clamp(stats.warmth - 25); stats.health = clamp(stats.health - 6); }
@@ -527,11 +712,19 @@ function update(dt) {
   const lit = game.lightOn ? flick * (weak ? 0.35 + game.battery / 31 : 1) : 0;
   torch.intensity = 90 * lit * hands.lightGate;
   torch.target.position.set(0.02 + hands.aim.x, -0.02 + hands.aim.y, -2);
+  // Antorcha: alumbra menos y se consume, más rápido bajo la lluvia.
+  if (game.brand > 0) {
+    game.brand -= dt * (1 + (sheltered ? 0 : weather.rain * 2.5));
+    if (game.brand <= 0) { game.brand = 0; msg('La antorcha se consumió.'); }
+  }
+  brandLight.intensity = game.brand > 0 ? 16 * Math.min(1, game.brand / 12) * (0.85 + Math.random() * 0.25) : 0;
+  if ((seenT -= dt) <= 0) { seenT = 0.5; reveal(); }
+  if ((saveT -= dt) <= 0) { saveT = 15; saveGame(); }
 
   // Supervivencia
   const fireNear = world.litFire(player.pos);
   const byFire = !!(fireNear && fireNear.dist < 7 && !fireNear.fire.fake);
-  surv.update(dt, { day: world.day, cloud: weather.cloud, rain: weather.rain, byFire, wading, sheltered, moving, sprint, lightOn: game.lightOn });
+  surv.update(dt, { day: world.day, cloud: weather.cloud, rain: weather.rain, byFire, wading, sheltered, moving, sprint, lightOn: game.lightOn || game.brand > 0 });
   if (stats.health <= 0) return die();
   if (world.roadDist(player.pos) < 2.4) return escape();
   // Tropezar corriendo a oscuras, y sanguijuelas en el agua
@@ -581,7 +774,7 @@ function update(dt) {
   flies.visible = fu.uAmount.value > 0.01;
 
   const scared = Math.max(mad, stats.energy < 10 ? 0.6 : 0, stats.warmth < 25 ? 0.8 : 0);
-  hands.update(dt, { torch: game.lightOn, lit, warm: byFire && !moving && fireNear.dist < 3.2, bob, tremble: scared, moving: moving ? 1 : 0, sprint, yawRate: turn, pitchRate, t: tSec });
+  hands.update(dt, { torch: game.lightOn, brand: game.brand > 0, lit, warm: byFire && !moving && fireNear.dist < 3.2, bob, tremble: scared, moving: moving ? 1 : 0, sprint, yawRate: turn, pitchRate, t: tSec });
   fauna.update(dt, { pos: player.pos, yaw: player.yaw, day: world.day, moving, lightOn: game.lightOn, sanity: stats.sanity, rain: weather.rain, fogRange: env.fogRange, t: tSec });
 
   if ((waterT -= dt) <= 0) { waterT = 0.5; water = world.nearestWater(player.pos); }
@@ -625,6 +818,9 @@ function hud(dt) {
 
   // Mochila: una etiqueta por cosa que llevás, y una barra de peso
   const chips = Object.keys(inv).filter((k) => inv[k] > 0).map((k) => [ITEMS[k].name, inv[k]]);
+  if (surv.tools.filo) chips.push(['Filo', '']);
+  if (surv.tools.lanza) chips.push(['Lanza', '']);
+  if (game.brand > 0) chips.push(['Antorcha', Math.ceil(game.brand) + ' s']);
   if (surv.can) chips.push(['Lata', surv.can === 'vacia' ? 'vacía' : surv.can === 'sucia' ? 'sin hervir' : 'agua limpia']);
   const sig = chips.join('|');
   if (sig !== invSig) { invSig = sig; $('inv').innerHTML = chips.map(([n, v]) => `<span>${n}<b>${v}</b></span>`).join(''); }
@@ -662,7 +858,8 @@ function die() {
   $('start').textContent = 'Volver a intentar';
   $('start').onclick = () => location.reload();
   $('overlay').hidden = false;
-  for (const id of ['hud', 'actions', 'cross', 'quick', 'body', 'notes', 'progress']) $(id).hidden = true;
+  clearSave();
+  for (const id of ['hud', 'actions', 'cross', 'quick', 'body', 'notes', 'pack', 'progress']) $(id).hidden = true;
 }
 
 function escape() {
@@ -677,7 +874,8 @@ function escape() {
   $('start').textContent = 'Volver a jugar';
   $('start').onclick = () => location.reload();
   $('overlay').hidden = false;
-  for (const id of ['hud', 'actions', 'cross', 'quick', 'body', 'notes', 'progress']) $(id).hidden = true;
+  clearSave();
+  for (const id of ['hud', 'actions', 'cross', 'quick', 'body', 'notes', 'pack', 'progress']) $(id).hidden = true;
 }
 
 function setPaused(p) {
@@ -705,7 +903,7 @@ $('start').onclick = () => {
     setTimeout(() => msg('Hay un sendero. Juntá palos y pasto seco para el fuego.'), 7500);
   }
   game.paused = false;
-  $('overlay').hidden = true;
+  $('overlay').hidden = true; $('newgame').hidden = true;
   lockPointer();
 };
 
@@ -723,8 +921,18 @@ function frame(now) {
   if (live) idleFrames = 0;
   if (post) post.composer.render(); else renderer.render(scene, camera);
 }
+// Partida guardada: se carga antes del menú, que ofrece continuarla o empezar de nuevo.
+if (!params.has('nuevo') && loadGame()) {
+  if (params.has('cordura')) game.stats.sanity = +params.get('cordura');
+  if (params.has('hora')) game.time = +params.get('hora');
+  const h = Math.floor(game.time);
+  $('ov-text').textContent = `Tenés una partida guardada: día ${game.dayN}, ${String(h).padStart(2, '0')}:${String(Math.floor((game.time - h) * 60)).padStart(2, '0')}.`;
+  $('start').textContent = 'Continuar';
+  $('newgame').hidden = false;
+}
+$('newgame').onclick = () => { clearSave(); location.reload(); };
 // Primer cuadro detrás del menú.
-player.pos.y = heightAt(0, 0) + EYE;
+player.pos.y = heightAt(player.pos.x, player.pos.z) + EYE;
 camera.position.copy(player.pos);
 camera.rotation.set(0, player.yaw, 0);
 world.update(game.time, 0, player.pos, 0, weather);

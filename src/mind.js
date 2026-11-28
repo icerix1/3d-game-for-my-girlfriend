@@ -1,3 +1,4 @@
+import { heightAt } from './terrain.js';
 // El "director" del terror psicológico. No existe ninguna criatura:
 // todo lo que pasa acá son sonidos y pequeños cambios del mundo ligados a la cordura.
 
@@ -46,8 +47,15 @@ export class Mind {
       ['firelie', 45, () => { if (lit && lit.dist > 14) lit.fire.fake = true; else a.knock(this.behind(18)); }],
       ['whisper', 40, () => a.whisper(this.behind(rnd(1.5, 3), 0.9))],
       ['cairn', 35, () => {
-        if (w.cairns.length < 4) { const p = this.behind(rnd(9, 13), 0.5); w.addCairn(p.x, p.z); }
+        if (w.cairns.filter((c) => !c.userData.mine).length < 4) { const p = this.behind(rnd(9, 13), 0.5); w.addCairn(p.x, p.z); }
         a.silence(5);
+      }],
+      ['moved', 38, () => {
+        const far = w.cairns.filter((c) => c.userData.mine && Math.hypot(c.position.x - g.player.pos.x, c.position.z - g.player.pos.z) > 25);
+        if (!far.length) { a.knock(this.behind(20)); return; }
+        const c = far[Math.floor(Math.random() * far.length)];   // una marca tuya ya no está donde la dejaste
+        c.position.x += rnd(5, 10) * (Math.random() < 0.5 ? -1 : 1); c.position.z += rnd(5, 10) * (Math.random() < 0.5 ? -1 : 1);
+        c.position.y = heightAt(c.position.x, c.position.z);
       }],
       ['breath', 30, () => a.breath(this.behind(1.2, 0.5))],
     ];

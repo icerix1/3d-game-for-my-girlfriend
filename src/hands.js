@@ -232,6 +232,17 @@ export function createHands(camera, Q, tex, ATLAS) {
   torch.add(lens);
   R.hand.add(torch);
 
+  // Antorcha: un palo con la punta envuelta, que arde. Va en la derecha, con el pulgar hacia arriba.
+  const brand = new THREE.Group();
+  brand.add(cyl(0.012, 0.014, 0.42, -0.12, lam({ map: tex.bark.map, color: 0xd8c0a0 })), cyl(0.024, 0.02, 0.08, -0.35, lam({ color: 0x1c1410 })));
+  // Llama: dos gotas alargadas, una dentro de otra, que se mezclan con lo que hay detrás.
+  const drop = (r, len, color, op) => new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8).scale(len, r, r).translate(-len * 0.75, 0, 0),
+    new THREE.MeshBasicMaterial({ color, fog: false, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const flame = drop(0.034, 0.085, 0xff7a1c, 0.85), core = drop(0.02, 0.055, 0xffd070, 0.9);
+  flame.position.x = -0.37; core.position.x = -0.37;
+  brand.add(flame, core); brand.visible = false;
+  R.hand.add(brand);
+
   // Lo que puede llevar la mano izquierda. Cada cosa indica el grosor por donde se agarra.
   const card = (rect, w, h) => {
     const g = new THREE.PlaneGeometry(w, h), [u0, v0, u1, v1] = rect, uv = g.attributes.uv;
@@ -251,6 +262,9 @@ export function createHands(camera, Q, tex, ATLAS) {
     leaf: { kind: 'stem', r: 0.006, mesh: stem(ATLAS.bigleaf, 0.26, 0.15, true), alongX: true },
     tinder: { kind: 'stem', r: 0.009, mesh: stem(ATLAS.dry, 0.2, 0.2, false) },
     herb: { kind: 'stem', r: 0.007, mesh: stem(ATLAS.herb, 0.2, 0.22, false) },
+    stone: { kind: 'cup', mesh: group((() => { const m = new THREE.Mesh(new THREE.DodecahedronGeometry(0.024, 0), lam({ map: tex.rock.map })); m.scale.y = 0.7; return m; })()) },
+    fish: { kind: 'grip', r: 0.019, mesh: group((() => { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 7).scale(0.1, 0.022, 0.034), lam({ color: 0x7c8a8c })); m.position.x = 0.03; return m; })(),
+      (() => { const m = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.045, 4).rotateZ(Math.PI / 2).scale(1, 0.3, 1), lam({ color: 0x66747a })); m.position.x = 0.145; return m; })()) },
     berry: { kind: 'cup', mesh: group(...[0, 1, 2, 3].map((i) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.0095, 8, 6), lam({ color: 0xa8182c })); m.position.set((i % 2) * 0.019 - 0.009, 0, (i >> 1) * 0.018 - 0.009); return m; })) },
     mushroom: { kind: 'cup', mesh: group(new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.008, 0.04, 6).rotateZ(1.2), lam({ color: 0xd8cdb4 })),
       (() => { const c = new THREE.Mesh(new THREE.SphereGeometry(0.022, 9, 5, 0, 6.29, 0, 1.5).scale(1, 0.6, 1).rotateZ(1.2), lam({ color: 0x8a5a32 })); c.position.set(-0.02, 0.008, 0); return c; })()) },
@@ -267,6 +281,7 @@ export function createHands(camera, Q, tex, ATLAS) {
     hide: { p: V(0.3, -0.75, -0.25), q: euler(0.9, 0, 0), curl: [0.5, 0.6, 0.4], spread: 0.3, thumb: [0.5, 0.2, 0.3] },
     // Puño con algo atravesado: antebrazo que sube desde abajo, palma hacia adentro.
     torch: { p: V(0.2, -0.185, -0.4), q: frame(V(-0.3, 0.22, -1), V(0.5, -0.86, -0.02)), curl: FIST, spread: 0, thumb: THUMB },
+    brand: { p: V(0.23, -0.22, -0.45), q: frame(V(0.12, -1, 0.2), V(0.3, -0.45, 0.85)), curl: FIST, spread: 0, thumb: THUMB },
     hold: { p: V(0.19, -0.2, -0.4), q: frame(V(-0.45, 0.3, -1), V(0.45, -0.88, 0.05)), curl: FIST, spread: 0, thumb: THUMB },
     mouth: { p: V(0.07, -0.17, -0.27), q: frame(V(-0.85, 0.35, -0.3), V(0.25, -0.8, 0.55)), curl: FIST, spread: 0, thumb: THUMB },
     over: { p: V(0.1, -0.33, -0.5), q: frame(V(-0.3, 0.1, -1), V(0.5, -0.5, 0.7)), curl: FIST, spread: 0, thumb: THUMB },   // sobre el fuego
@@ -295,6 +310,8 @@ export function createHands(camera, Q, tex, ATLAS) {
     POSE.torch.curl = fit.curl; POSE.fist.curl = fit.curl;
     seat(torch, fit, -1);
     torch.position.addScaledVector(fit.axis, -0.02);
+    const bf = R.fitGrip(0.0135, THUMB);
+    POSE.brand.curl = bf.curl; seat(brand, bf, -1);
   };
   L.onReady = () => {
     for (const k in PROPS) {
@@ -405,8 +422,8 @@ export function createHands(camera, Q, tex, ATLAS) {
       // --- derecha ---
       if (s.torch !== lastTorch) { lastTorch = s.torch; clickT = 0; }
       clickT += dt;
-      const holding = s.torch || clickT < 0.2;   // al apagar, la mano se queda un instante antes de bajar
-      ease(cur.r, dbg && !dp ? POSE[dbg] || POSE.hide : holding ? POSE.torch : busyHands ? POSE.work : s.warm ? POSE.warm : POSE.hide, Math.min(1, dt * (holding ? 7 : 9)));
+      const holding = !s.brand && (s.torch || clickT < 0.2);   // al apagar, la mano se queda un instante antes de bajar
+      ease(cur.r, dbg && !dp ? POSE[dbg] || POSE.hide : s.brand ? POSE.brand : holding ? POSE.torch : busyHands ? POSE.work : s.warm ? POSE.warm : POSE.hide, Math.min(1, dt * (holding ? 7 : 9)));
       const press = Math.exp(-(((clickT - (s.torch ? 0.3 : 0.05)) / 0.07) ** 2)) * 0.4;   // el pulgar aprieta el botón
 
       // Inercia: al girar, las manos (y el haz de la linterna) llegan un poco después que la mirada.
@@ -420,7 +437,7 @@ export function createHands(camera, Q, tex, ATLAS) {
       const sway = Math.sin(s.bob) * 0.012 * amp, lift = Math.abs(Math.cos(s.bob)) * 0.01 * amp, breathe = Math.sin(s.t * 1.6) * 0.004;
       const tr = () => (Math.random() - 0.5) * 0.012 * s.tremble;
       for (const [a, c, sign] of [[R, cur.r, 1], [L, cur.l, -1]]) {
-        const mine = sign === 1 ? holding : !!step;
+        const mine = sign === 1 ? holding || !!s.brand : !!step;
         // al trabajar, las manos van y vienen a contratiempo
         const rub = busyHands && !mine ? Math.sin(s.t * 13) * 0.035 * sign : 0;
         a.arm.position.set(c.p.x * ax + sway + tr() + lagX, c.p.y + lift + breathe + tr() + Math.abs(rub) * 0.3 + lagY, c.p.z + rub);
@@ -436,7 +453,9 @@ export function createHands(camera, Q, tex, ATLAS) {
         const th = sign === 1 ? [c.thumb[0], c.thumb[1], c.thumb[2] + press] : c.thumb;
         a.setPose(c.curl, c.spread, th);
       }
-      torch.visible = holding || cur.r.p.y < -0.5 || dbg === 'torch';
+      torch.visible = !s.brand && (holding || cur.r.p.y < -0.5 || dbg === 'torch');
+      brand.visible = !!s.brand || dbg === 'brand';
+      if (brand.visible) { const f = 0.85 + Math.sin(s.t * 17) * 0.1 + Math.random() * 0.15; flame.scale.set(f, 0.9 + Math.random() * 0.2, 1); core.scale.set(0.8 + Math.random() * 0.3, 1, 1); }
       lens.material.color.setScalar(s.torch ? 0.15 + s.lit * 0.75 : 0.05);
     },
   };

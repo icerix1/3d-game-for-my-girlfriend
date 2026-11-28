@@ -51,7 +51,7 @@ export function createWorld(scene, tex, Q) {
     placements.push({ x, z, y: heightAt(x, z) - 0.1, rot: rand(0, 6.28), s, sx: s * rand(0.85, 1.25), v, kind, sapling,
       tx: rand(-tilt, tilt), tz: rand(-tilt, tilt), tint: [t[0] * c, t[1] * rand(0.9, 1.1), t[2] * c] });
   }
-  const forest = createForest(scene, tex, Q, placements, rng, VT.kinds);
+  const forest = createForest(scene, tex, Q, placements, mulberry32(4242), VT.kinds);   // azar propio: así los objetos caen igual en toda calidad
   for (const p of placements) addSolid(p.x, p.z, forest.variants[p.v].radius * p.sx);
 
   // ---------- Terreno: tierra y cubierta verde mezcladas, sombra bajo los árboles ----------
@@ -349,6 +349,16 @@ export function createWorld(scene, tex, Q) {
       addItem(type, m, p.x, p.z, { ...extra });
     }
   };
+  // Piedras sueltas: sirven para tallar un filo o apilar una marca. Hay más cerca del arroyo.
+  for (let i = 0; i < 46; i++) {
+    let p = null;
+    if (i < 14) { const sp2 = STREAM.pts[(i * 3) % STREAM.pts.length], x = sp2.x + rand(-6, 6), z = sp2.z + rand(-6, 6); if (waterDepth(x, z) < -0.1) p = { x, z }; }
+    else p = spot(i < 18 ? 26 : far);
+    if (!p) continue;
+    const m = new THREE.Mesh(rockGeo, rockMat);
+    m.scale.setScalar(rand(0.09, 0.13)); m.rotation.set(rand(0, 6), rand(0, 6), 0); m.castShadow = shadows;
+    addItem('stone', m, p.x, p.z, { lift: 0.05 });
+  }
   plant('tinder', grassGeometry(ATLAS.dry, 3), 90, 6, 1.5, {});
   plant('leaf', rosetteGeometry(ATLAS.bigleaf, 9, 0.7, 0.46, 0.25, 0.45), 80, 5, 1.0, { full: true, regrow: 0 });
   plant('herb', grassGeometry(ATLAS.herb, 3), 34, 1, 1.25, {});
@@ -496,14 +506,14 @@ export function createWorld(scene, tex, Q) {
     g.add(w, r);
     g.position.set(x, heightAt(x, z), z); g.rotation.y = yaw;
     scene.add(g);
-    const s = { x, z };
+    const s = { x, z, yaw };
     shelters.push(s);
     return s;
   }
   const nearShelter = (x, z, r) => shelters.some((s) => Math.hypot(s.x - x, s.z - z) < r);
 
   const cairns = [];
-  function addCairn(x, z) {
+  function addCairn(x, z, mine = false) {
     const g = new THREE.Group();
     let y = 0;
     [0.34, 0.26, 0.19, 0.12].forEach((s, i) => {
@@ -514,6 +524,7 @@ export function createWorld(scene, tex, Q) {
     });
     g.position.set(x, heightAt(x, z), z);
     scene.add(g);
+    g.userData.mine = mine;
     cairns.push(g);
   }
 
