@@ -1,58 +1,10 @@
 import * as THREE from 'three';
-import { createForest, Builder, Scatter, grassGeometry, fernGeometry, bushGeometry, patchWind, U } from './vegetation.js';
-import { createSky, createWater } from './fx.js';
+import { WORLD, STREAM, PATHS, mulberry32, vnoise, smooth, lerp, heightAt, waterDepth, lineDist, pathDist, density, streamLevel } from './terrain.js';
+import { createForest, Builder, Scatter, grassGeometry, rosetteGeometry, bushGeometry, leafMaterial, U, TREE_KINDS } from './vegetation.js';
+import { ATLAS } from './textures.js';
+import { createSky, createWaterMaterial } from './fx.js';
 
-export const WORLD = {
-  size: 400,
-  radius: 185,
-  pond: { x: 45, z: -35, r: 21 },
-  waterY: 0,
-};
-
-function mulberry32(a) {
-  return () => {
-    a |= 0; a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function hash(x, z) {
-  const n = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
-  return n - Math.floor(n);
-}
-
-function vnoise(x, z) {
-  const xi = Math.floor(x), zi = Math.floor(z);
-  const xf = x - xi, zf = z - zi;
-  const u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf);
-  const a = hash(xi, zi), b = hash(xi + 1, zi), c = hash(xi, zi + 1), d = hash(xi + 1, zi + 1);
-  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-}
-
-export const smooth = (e0, e1, x) => {
-  const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
-  return t * t * (3 - 2 * t);
-};
-export const lerp = (a, b, t) => a + (b - a) * t;
-
-export function heightAt(x, z) {
-  let h = (vnoise(x * 0.012, z * 0.012) - 0.5) * 14 + (vnoise(x * 0.05 + 40, z * 0.05) - 0.5) * 3;
-  const d = Math.hypot(x - WORLD.pond.x, z - WORLD.pond.z);
-  // Borde elevado alrededor de la laguna y después la hondonada.
-  const ring = 1 - smooth(22, 32, d);
-  h += (Math.max(h, 0.6) - h) * ring;
-  const k = 1 - smooth(8, 20, d);
-  h += (-1.3 - h) * k;
-  return h;
-}
-
-// Profundidad del agua en un punto (negativa = tierra seca). Solo hay agua en la laguna.
-export function waterDepth(x, z) {
-  if (Math.hypot(x - WORLD.pond.x, z - WORLD.pond.z) > WORLD.pond.r) return -99;
-  return WORLD.waterY - heightAt(x, z);
-}
+export { WORLD, heightAt, waterDepth, lerp };
 
 export function createWorld(scene, tex, Q) {
   const rng = mulberry32(1337);
@@ -60,36 +12,10 @@ export function createWorld(scene, tex, Q) {
   const S = WORLD.size;
   const shadows = Q.shadow > 0;
   const pondDist = (x, z) => Math.hypot(x - WORLD.pond.x, z - WORLD.pond.z);
+  const streamDist = (x, z, max) => { const h = lineDist(STREAM, x, z, max); return h ? h.d : max; };
+  const dry = (x, z) => waterDepth(x, z) < -0.25 && streamDist(x, z, 4) >= 4 && pondDist(x, z) > 23;
 
-  // ---------- Terreno ----------
-  const tGeo = new THREE.PlaneGeometry(S, S, 140, 140);
-  tGeo.rotateX(-Math.PI / 2);
-  const tp = tGeo.attributes.position, tuv = tGeo.attributes.uv;
-  const colors = new Float32Array(tp.count * 3);
-  for (let i = 0; i < tp.count; i++) {
-    const x = tp.getX(i), z = tp.getZ(i);
-    const y = heightAt(x, z);
-    tp.setY(i, y);
-    tuv.setXY(i, x / 4.5, z / 4.5);
-    // Tinte: manchas más verdes (musgo) y más secas, barro oscuro junto al agua.
-    const n = vnoise(x * 0.06 + 7, z * 0.06), n2 = vnoise(x * 0.25, z * 0.25 + 3);
-    let r = lerp(0.42, 0.72, n) * (0.85 + n2 * 0.3), g = lerp(0.62, 0.7, n) * (0.85 + n2 * 0.3), b = lerp(0.36, 0.6, n);
-    if (pondDist(x, z) < 26) { const m = smooth(0.7, -0.3, y) * 0.55; r *= 1 - m; g *= 1 - m; b *= 1 - m; }
-    colors[i * 3] = r; colors[i * 3 + 1] = g; colors[i * 3 + 2] = b;
-  }
-  tGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  tGeo.computeVertexNormals();
-  const terrain = new THREE.Mesh(tGeo, new THREE.MeshLambertMaterial({ map: tex.ground.map, normalMap: tex.ground.normalMap, vertexColors: true }));
-  terrain.receiveShadow = shadows;
-  scene.add(terrain);
-
-  // ---------- Agua y cielo ----------
-  const water = createWater(WORLD.pond.r);
-  water.position.set(WORLD.pond.x, WORLD.waterY, WORLD.pond.z);
-  scene.add(water);
-  const sky = createSky(scene);
-
-  // ---------- Árboles ----------
+  // ---------- Colisiones ----------
   const grid = new Map();
   const CELL = 4;
   const addSolid = (x, z, r) => {
@@ -97,17 +23,89 @@ export function createWorld(scene, tex, Q) {
     if (!grid.has(k)) grid.set(k, []);
     grid.get(k).push({ x, z, r });
   };
+
+  // ---------- Árboles: densos en unas zonas, claros en otras ----------
   const placements = [];
-  while (placements.length < 2400) {
+  let tries = 0;
+  while (placements.length < 2500 && tries++ < 40000) {
     const x = rand(-S / 2, S / 2), z = rand(-S / 2, S / 2);
-    if (pondDist(x, z) < 23 || Math.hypot(x, z) < 5) continue;
-    const q = rng();
-    placements.push({ x, z, y: heightAt(x, z) - 0.25, rot: rand(0, 6.28), s: rand(0.75, 1.3), v: q < 0.08 ? 3 : Math.floor(q * 3 / 1.0001) % 3 });
+    if (pondDist(x, z) < 23 || Math.hypot(x, z) < 5 || pathDist(x, z, 2.2) < 2.2 || streamDist(x, z, 4.5) < 4.5) continue;
+    if (rng() > 0.12 + 0.88 * density(x, z)) continue;
+    const q = rng(), v = q < 0.07 ? 3 : q < 0.38 ? 4 + Math.floor(rng() * 2) : Math.floor(rng() * 3);
+    placements.push({ x, z, y: heightAt(x, z) - 0.25, rot: rand(0, 6.28), s: rand(0.75, 1.3), v, c: rng() });
   }
   const forest = createForest(scene, tex, Q, placements, rng);
   for (const p of placements) addSolid(p.x, p.z, forest.variants[p.v].radius * p.s);
 
-  // ---------- Rocas ----------
+  // ---------- Terreno: tierra y cubierta verde mezcladas, sombra bajo los árboles ----------
+  const SEG = Q.terrainSeg, step = S / SEG;
+  const tGeo = new THREE.PlaneGeometry(S, S, SEG, SEG);
+  tGeo.rotateX(-Math.PI / 2);
+  const tp = tGeo.attributes.position, tuv = tGeo.attributes.uv;
+  const colors = new Float32Array(tp.count * 3), mix = new Float32Array(tp.count);
+  for (let i = 0; i < tp.count; i++) {
+    const x = tp.getX(i), z = tp.getZ(i);
+    const y = heightAt(x, z);
+    tp.setY(i, y);
+    tuv.setXY(i, x / 4.5, z / 4.5);
+    const n = vnoise(x * 0.06 + 7, z * 0.06), n2 = vnoise(x * 0.25, z * 0.25 + 3);
+    let c = lerp(0.62, 0.95, n) * (0.85 + n2 * 0.3);
+    const wd = waterDepth(x, z);
+    const mud = wd > -0.7 ? smooth(-0.7, 0.1, wd) : 0;
+    c *= 1 - mud * 0.5;
+    colors[i * 3] = c; colors[i * 3 + 1] = c; colors[i * 3 + 2] = c * 0.95;
+    mix[i] = (0.25 + vnoise(x * 0.045 + 3, z * 0.045 + 8) * 0.95) * smooth(0.7, 2.6, pathDist(x, z, 3)) * (1 - mud);
+  }
+  for (const p of placements) {   // oscurece el suelo al pie de cada árbol
+    const ix = Math.round((p.x + S / 2) / step), iz = Math.round((p.z + S / 2) / step);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      const jx = ix + a, jz = iz + b;
+      if (jx < 0 || jz < 0 || jx > SEG || jz > SEG) continue;
+      const i = jz * (SEG + 1) + jx, d = Math.hypot(tp.getX(i) - p.x, tp.getZ(i) - p.z);
+      const k = 1 - 0.3 * Math.max(0, 1 - d / (step * 1.5));
+      colors[i * 3] *= k; colors[i * 3 + 1] *= k; colors[i * 3 + 2] *= k;
+    }
+  }
+  tGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  tGeo.setAttribute('aMix', new THREE.BufferAttribute(mix, 1));
+  tGeo.computeVertexNormals();
+  const wet = { value: 0 };
+  const terrainMat = new THREE.MeshLambertMaterial({ map: tex.ground.map, normalMap: tex.ground.normalMap, vertexColors: true });
+  terrainMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uMap2 = { value: tex.ground2 }; sh.uniforms.uWet = wet;
+    sh.vertexShader = 'attribute float aMix;\nvarying float vMix;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vMix = aMix;');
+    sh.fragmentShader = 'uniform sampler2D uMap2;\nuniform float uWet;\nvarying float vMix;\n' + sh.fragmentShader.replace('#include <map_fragment>',
+      `vec4 d1 = texture2D(map, vMapUv); vec4 d2 = texture2D(uMap2, vMapUv * 0.61);
+       float gm = smoothstep(0.38, 0.62, vMix + (d1.g - 0.3) * 0.5);
+       diffuseColor *= mix(d1, d2 * vec4(0.6, 0.74, 0.5, 1.0), gm);
+       diffuseColor.rgb *= 1.0 - 0.4 * uWet;`);
+  };
+  const terrain = new THREE.Mesh(tGeo, terrainMat);
+  terrain.receiveShadow = shadows;
+  scene.add(terrain);
+
+  // ---------- Agua: laguna y arroyo ----------
+  const waterMat = createWaterMaterial();
+  const pond = new THREE.Mesh(new THREE.CircleGeometry(WORLD.pond.r, 40).rotateX(-Math.PI / 2), waterMat);
+  pond.position.set(WORLD.pond.x, WORLD.waterY, WORLD.pond.z);
+  scene.add(pond);
+  {
+    const pos = [], idx = [], P = STREAM.pts;
+    for (let i = 0; i < P.length; i++) {
+      const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)];
+      const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz), y = STREAM.level[i] + 0.01;
+      pos.push(P[i].x - (dz / l) * 2.3, y, P[i].z + (dx / l) * 2.3, P[i].x + (dz / l) * 2.3, y, P[i].z - (dx / l) * 2.3);
+      if (i) { const k = (i - 1) * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    scene.add(new THREE.Mesh(g, waterMat));
+  }
+  const sky = createSky(scene, Q.cloudOct);
+
+  // ---------- Rocas y tocones ----------
+  const dummy = new THREE.Object3D();
   const rockGeo = new THREE.IcosahedronGeometry(1, 2);
   const rp = rockGeo.attributes.position;
   for (let i = 0; i < rp.count; i++) {
@@ -117,12 +115,12 @@ export function createWorld(scene, tex, Q) {
   }
   rockGeo.computeVertexNormals();
   const rockMat = new THREE.MeshLambertMaterial({ map: tex.rock.map, normalMap: tex.rock.normalMap });
-  const ROCKS = 240;
+  const ROCKS = 260;
   const rocks = new THREE.InstancedMesh(rockGeo, rockMat, ROCKS);
-  const dummy = new THREE.Object3D();
   for (let i = 0; i < ROCKS; i++) {
-    const x = rand(-S / 2, S / 2), z = rand(-S / 2, S / 2);
-    const big = i < 45 && Math.hypot(x, z) > 8 && pondDist(x, z) > 26;
+    let x = rand(-S / 2, S / 2), z = rand(-S / 2, S / 2);
+    if (i < 26) { const p = STREAM.pts[i % STREAM.pts.length]; x = p.x + rand(-4, 4); z = p.z + rand(-4, 4); }   // piedras del arroyo
+    const big = i >= 26 && i < 75 && Math.hypot(x, z) > 8 && pondDist(x, z) > 26 && pathDist(x, z, 3) >= 3;
     const s = big ? rand(1.2, 2.6) : rand(0.2, 0.7);
     dummy.position.set(x, heightAt(x, z) + s * 0.15, z);
     dummy.rotation.set(rand(0, 6), rand(0, 6), rand(0, 6));
@@ -133,58 +131,175 @@ export function createWorld(scene, tex, Q) {
   rocks.frustumCulled = false; rocks.castShadow = shadows; rocks.receiveShadow = shadows;
   scene.add(rocks);
 
-  // ---------- Pasto y helechos ----------
-  const grassMat = (r) => patchWind(new THREE.MeshLambertMaterial({ map: tex.atlas, color: 0xb0b89c, alphaTest: 0.4, side: THREE.DoubleSide }), 'grass', r);
-  const ground = (min) => (x, z, h) => {
-    if (h < min || pondDist(x, z) < 17 || Math.abs(x) > S / 2 || Math.abs(z) > S / 2) return null;
-    return vnoise(x * 0.09, z * 0.09 + 20) < 0.3 ? null : heightAt(x, z);
+  const barkMat = new THREE.MeshLambertMaterial({ map: tex.bark.map, normalMap: tex.bark.normalMap });
+  const woodMat = new THREE.MeshLambertMaterial({ map: tex.bark.map, color: 0xd8c0a0 });
+  const stumpGeo = new Builder()
+    .add(new THREE.CylinderGeometry(0.3, 0.42, 0.55, 9, 1, true).translate(0, 0.27, 0))
+    .add(new THREE.CircleGeometry(0.3, 9).rotateX(-Math.PI / 2).translate(0, 0.55, 0)).build();
+  const STUMPS = 70;
+  const stumps = new THREE.InstancedMesh(stumpGeo, barkMat, STUMPS);
+  for (let i = 0; i < STUMPS; i++) {
+    let x, z, n = 0;
+    do { x = rand(-S / 2 + 8, S / 2 - 8); z = rand(-S / 2 + 8, S / 2 - 8); } while ((!dry(x, z) || Math.hypot(x, z) < 6) && n++ < 20);
+    const s = rand(0.7, 1.5);
+    dummy.position.set(x, heightAt(x, z) - 0.05, z); dummy.rotation.set(0, rand(0, 6), 0); dummy.scale.set(s, rand(0.6, 1.4), s); dummy.updateMatrix();
+    stumps.setMatrixAt(i, dummy.matrix);
+    addSolid(x, z, 0.4 * s);
+  }
+  stumps.frustumCulled = false; stumps.castShadow = shadows; stumps.receiveShadow = shadows;
+  scene.add(stumps);
+
+  // ---------- Sotobosque que sigue al jugador ----------
+  const cover = (min, wetOk) => (x, z, h) => {
+    if (h < min || Math.abs(x) > S / 2 || Math.abs(z) > S / 2 || pathDist(x, z, 1.4) < 1.4) return null;
+    const wd = waterDepth(x, z);
+    if (wd > (wetOk ? 0 : -0.5)) return null;
+    return vnoise(x * 0.09, z * 0.09 + 20) < 0.24 ? null : heightAt(x, z);
   };
-  const grass = new Scatter(scene, grassGeometry(), grassMat(Q.grassR), Q.grass, Q.grassR, ground(0), 11);
+  const grass = new Scatter(scene, grassGeometry(), leafMaterial(tex, 0xd0d8b8, 'grass', Q.grassR), Q.grass, Q.grassR, cover(0, false), 11, 0.5, 1.3);
   const fernR = Q.grassR * 1.5;
-  const ferns = new Scatter(scene, fernGeometry(), grassMat(fernR), Q.ferns, fernR, ground(0.25), 23);
+  const ferns = new Scatter(scene, rosetteGeometry(ATLAS.fern, 8, 0.8, 0.5, 0.3, 0.4, Q.treeRows), leafMaterial(tex, 0xb4c0a4, 'grass', fernR),
+    Q.ferns, fernR, cover(0.2, true), 23, 0.7, 1.5);
+  const leafyR = Q.grassR * 1.9;
+  const leafy = new Scatter(scene, rosetteGeometry(ATLAS.bigleaf, 8, 0.95, 0.75, 0.3, 0.38, Q.treeRows), leafMaterial(tex, 0xa8b8a0, 'grass', leafyR),
+    Q.leafy, leafyR, (x, z, h) => (density(x, z) < 0.35 ? null : cover(0.3, true)(x, z, h)), 37, 0.7, 1.6);
+  for (const s of [grass, ferns, leafy]) s.mesh.castShadow = false;
 
   // ---------- Objetos con los que se interactúa ----------
   const items = [];
+  const spot = (range, ok = dry, minSpawn = 3) => {
+    for (let n = 0; n < 40; n++) {
+      const x = rand(-range, range), z = rand(-range, range);
+      if (ok(x, z) && Math.hypot(x, z) > minSpawn && Math.hypot(x, z) < WORLD.radius - 6) return { x, z };
+    }
+    return null;
+  };
+  const addItem = (type, mesh, x, z, extra = {}) => {
+    mesh.position.x = x; mesh.position.z = z;
+    if (extra.y === undefined) mesh.position.y = heightAt(x, z) + (extra.lift || 0);
+    scene.add(mesh);
+    const it = { type, x, z, mesh, alive: true, ...extra };
+    items.push(it);
+    return it;
+  };
+  const far = S / 2 - 10;
+
+  // Palos
   const stickGeo = new THREE.CylinderGeometry(0.035, 0.055, 1.3, 6, 3).rotateZ(Math.PI / 2);
   const sp = stickGeo.attributes.position;
   for (let i = 0; i < sp.count; i++) sp.setZ(i, sp.getZ(i) + Math.sin(sp.getX(i) * 2.4) * 0.07);
   stickGeo.computeVertexNormals();
-  const stickMat = new THREE.MeshLambertMaterial({ map: tex.bark.map, color: 0xd8c0a0 });
-  for (let i = 0; i < 170; i++) {
-    const range = i < 14 ? 22 : S / 2 - 10;
-    const x = rand(-range, range), z = rand(-range, range);
-    if (pondDist(x, z) < 18) continue;
-    const m = new THREE.Mesh(stickGeo, stickMat);
-    m.position.set(x, heightAt(x, z) + 0.06, z);
-    m.rotation.y = rand(0, 6.28);
-    m.castShadow = shadows;
-    scene.add(m);
-    items.push({ type: 'stick', x, z, mesh: m, alive: true });
+  for (let i = 0; i < 190; i++) {
+    const p = spot(i < 16 ? 24 : far); if (!p) continue;
+    const m = new THREE.Mesh(stickGeo, woodMat);
+    m.rotation.y = rand(0, 6.28); m.castShadow = shadows;
+    addItem('stick', m, p.x, p.z, { lift: 0.06 });
   }
+
+  // Troncos caídos: dan leña y estorban el paso
+  for (let i = 0; i < 46; i++) {
+    const p = spot(i < 3 ? 32 : far, (x, z) => dry(x, z) && pathDist(x, z, 3) >= 3, 8); if (!p) continue;
+    const L = rand(3.5, 7), r = rand(0.22, 0.38), a = rand(0, Math.PI);
+    const geo = new THREE.CylinderGeometry(r * 0.85, r, L, 9, 1).rotateZ(Math.PI / 2);
+    const uv = geo.attributes.uv;
+    for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * 2, uv.getY(k) * L / 2.5);
+    const m = new THREE.Mesh(geo, barkMat);
+    m.rotation.y = a; m.castShadow = shadows; m.receiveShadow = shadows;
+    const dx = Math.cos(a), dz = -Math.sin(a);
+    addItem('log', m, p.x, p.z, { lift: r * 0.75, len: L, dx, dz, left: 3 });
+    for (let s = -L / 2 + r; s <= L / 2 - r; s += r * 1.6) addSolid(p.x + dx * s, p.z + dz * s, r * 0.9);
+  }
+
+  // Arbustos de bayas: las rojas se comen, las oscuras son tóxicas
   const bushGeo = bushGeometry(rng);
-  const bushMat = patchWind(new THREE.MeshLambertMaterial({ map: tex.atlas, color: 0xa8b8a0, alphaTest: 0.45, side: THREE.DoubleSide }), 'none');
+  const bushMat = leafMaterial(tex, 0xa8b8a0);
   const berryGeo = new THREE.SphereGeometry(0.045, 6, 5);
-  const berryMat = new THREE.MeshLambertMaterial({ color: 0xc0142c, emissive: 0x200004 });
   const bb = new Builder();
   for (let j = 0; j < 12; j++) {
     const a = rand(0, 6.28), e = rand(0.1, 1.2);
     bb.add(berryGeo, new THREE.Matrix4().makeTranslation(Math.cos(a) * Math.cos(e) * 0.7, 0.35 + Math.sin(e) * 0.65, Math.sin(a) * Math.cos(e) * 0.7));
   }
   const berriesGeo = bb.build();
-  for (let i = 0; i < 80; i++) {
-    const range = i < 5 ? 30 : S / 2 - 10;
-    const x = rand(-range, range), z = rand(-range, range);
-    if (pondDist(x, z) < 22 || Math.hypot(x, z) < 4) continue;
+  const berryMat = [new THREE.MeshLambertMaterial({ color: 0xc0142c, emissive: 0x200004 }), new THREE.MeshLambertMaterial({ color: 0x6a1038, emissive: 0x12000a })];
+  for (let i = 0; i < 90; i++) {
+    const p = spot(i < 5 ? 30 : far, dry, 4); if (!p) continue;
+    const toxic = i >= 5 && rng() < 0.35;
     const g = new THREE.Group();
     const b = new THREE.Mesh(bushGeo, bushMat);
     b.scale.setScalar(1.35); g.add(b);
-    const berries = new THREE.Mesh(berriesGeo, berryMat);
-    g.add(berries);
-    g.position.set(x, heightAt(x, z), z);
-    g.rotation.y = rand(0, 6.28);
-    scene.add(g);
-    items.push({ type: 'bush', x, z, mesh: g, berries, alive: true, full: true, regrow: 0 });
+    const berries = new THREE.Mesh(berriesGeo, berryMat[toxic ? 1 : 0]);
+    g.add(berries); g.rotation.y = rand(0, 6.28);
+    addItem('bush', g, p.x, p.z, { part: berries, full: true, regrow: 0, toxic });
   }
+
+  // Hongos: los de sombrero liso se comen; los de pintas claras y anillo, no
+  const capGeo = new THREE.SphereGeometry(0.05, 9, 5, 0, 6.29, 0, 1.5).scale(1, 0.6, 1);
+  const stemGeo = new THREE.CylinderGeometry(0.011, 0.016, 0.08, 6).translate(0, 0.04, 0);
+  const dotGeo = new THREE.SphereGeometry(0.007, 4, 3);
+  const mushGeo = [0, 1].map((toxic) => {
+    const pale = new Builder(), cap = new Builder();
+    for (let k = 0; k < 3; k++) {
+      const m = new THREE.Matrix4().makeScale(0.8 + k * 0.25, 0.8 + k * 0.3, 0.8 + k * 0.25).setPosition(Math.cos(k * 2.1) * 0.07, 0, Math.sin(k * 2.1) * 0.07);
+      pale.add(stemGeo, m);
+      const top = 0.08 * (0.8 + k * 0.3);
+      cap.add(capGeo, new THREE.Matrix4().makeScale(0.8 + k * 0.25, 1, 0.8 + k * 0.25).setPosition(Math.cos(k * 2.1) * 0.07, top - 0.005, Math.sin(k * 2.1) * 0.07));
+      if (toxic) {
+        pale.add(new THREE.TorusGeometry(0.017, 0.004, 4, 8).rotateX(Math.PI / 2), new THREE.Matrix4().makeTranslation(Math.cos(k * 2.1) * 0.07, top * 0.6, Math.sin(k * 2.1) * 0.07));
+        for (let d = 0; d < 5; d++) pale.add(dotGeo, new THREE.Matrix4().makeTranslation(Math.cos(k * 2.1) * 0.07 + Math.cos(d * 1.3) * 0.025, top + 0.02, Math.sin(k * 2.1) * 0.07 + Math.sin(d * 1.3) * 0.025));
+      }
+    }
+    return { pale: pale.build(), cap: cap.build() };
+  });
+  const paleMat = new THREE.MeshLambertMaterial({ color: 0xd8cdb4 });
+  const capMat = [new THREE.MeshLambertMaterial({ color: 0x8a5a32 }), new THREE.MeshLambertMaterial({ color: 0x8c4a2c })];
+  for (let i = 0; i < 70; i++) {
+    const p = spot(i < 4 ? 28 : far, (x, z) => dry(x, z) && density(x, z) > 0.4); if (!p) continue;
+    const toxic = i >= 4 && rng() < 0.4 ? 1 : 0;
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(mushGeo[toxic].pale, paleMat), new THREE.Mesh(mushGeo[toxic].cap, capMat[toxic]));
+    g.scale.setScalar(rand(1.3, 1.9)); g.rotation.y = rand(0, 6.28);
+    addItem('mushroom', g, p.x, p.z, { toxic: !!toxic });
+  }
+
+  // Plantas útiles
+  const plantMat = leafMaterial(tex, 0xc0c4b0);
+  const plant = (type, geo, n, near, scale, extra) => {
+    for (let i = 0; i < n; i++) {
+      const p = spot(i < near ? 26 : far); if (!p) continue;
+      const m = new THREE.Mesh(geo, plantMat);
+      m.scale.setScalar(scale * rand(0.85, 1.2)); m.rotation.y = rand(0, 6.28);
+      addItem(type, m, p.x, p.z, { ...extra });
+    }
+  };
+  plant('tinder', grassGeometry(ATLAS.dry, 3), 90, 6, 1.5, {});
+  plant('leaf', rosetteGeometry(ATLAS.bigleaf, 9, 1.05, 0.8, 0.3, 0.42), 80, 5, 1.2, { full: true, regrow: 0 });
+  plant('herb', grassGeometry(ATLAS.herb, 3), 34, 1, 1.25, {});
+
+  // Campamentos abandonados: una mochila, restos de fogata, y a veces una lata
+  const canGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.11, 10, 1).rotateZ(Math.PI / 2);
+  const canMat = new THREE.MeshLambertMaterial({ color: 0x9aa0a3 });
+  const packGeo = new Builder().add(new THREE.BoxGeometry(0.34, 0.44, 0.2).translate(0, 0.22, 0))
+    .add(new THREE.BoxGeometry(0.26, 0.16, 0.08).translate(0, 0.14, 0.14)).build();
+  const packMat = new THREE.MeshLambertMaterial({ color: 0x3d4a34 });
+  const ashMat = new THREE.MeshLambertMaterial({ color: 0x1a1512 });
+  const logGeo = new THREE.CylinderGeometry(0.07, 0.085, 0.95, 6).rotateZ(Math.PI / 2);
+  const camps = [];
+  const campAt = (x, z) => {
+    camps.push({ x, z });
+    const pack = new THREE.Mesh(packGeo, packMat);
+    pack.rotation.set(0.25, rand(0, 6), 0); pack.castShadow = shadows;
+    addItem('pack', pack, x, z, {});
+    const can = new THREE.Mesh(canGeo, canMat);
+    can.rotation.y = rand(0, 6); can.castShadow = shadows;
+    addItem('can', can, x + 0.9, z + 0.5, { lift: 0.04 });
+    for (let i = 0; i < 4; i++) {
+      const l = new THREE.Mesh(logGeo, ashMat);
+      l.position.set(x - 1.4, heightAt(x - 1.4, z + 0.6) + 0.08, z + 0.6); l.rotation.y = i * 0.8;
+      scene.add(l);
+    }
+  };
+  { const p = PATHS[0].pts[7]; campAt(p.x + 3, p.z - 2.5); }
+  for (let i = 0; i < 3; i++) { const p = spot(far, (x, z) => dry(x, z) && Math.hypot(x, z) > 70); if (p) campAt(p.x, p.z); }
 
   // ---------- Luces ----------
   const hemi = new THREE.HemisphereLight(0xbfd3e6, 0x3a3426, 1);
@@ -211,35 +326,66 @@ export function createWorld(scene, tex, Q) {
   const C = {
     horD: col(0x9db3bd), horN: col(0x04070c), horDusk: col(0xd08a5a),
     zenD: col(0x3f6fa3), zenN: col(0x010308), zenDusk: col(0x2c3552),
-    hemiD: col(0xbfd3e6), hemiN: col(0x22335e), gndD: col(0x3a3426), gndN: col(0x07090a),
-    sunHi: col(0xfff1dc), sunLo: col(0xff9a55), moon: col(0x9db4ff),
+    hemiD: col(0xbfd8cc), hemiN: col(0x22335e), gndD: col(0x33402a), gndN: col(0x07090a),
+    sunHi: col(0xfff1dc), sunLo: col(0xff9a55), moon: col(0x9db4ff), grey: col(0x7b858b), flash: col(0xdfe8ff),
   };
-  const env = { horizon: new THREE.Color(), zenith: new THREE.Color(), lightDir: new THREE.Vector3(), lightCol: new THREE.Color(), fogRange: 100, fire: null };
-  const sunDir = new THREE.Vector3(), snap = new THREE.Vector3();
+  const env = { horizon: new THREE.Color(), zenith: new THREE.Color(), lightDir: new THREE.Vector3(), lightCol: new THREE.Color(), lightPow: 0, fogRange: 100, fire: null };
+  const sunDir = new THREE.Vector3(), snap = new THREE.Vector3(), tmpC = new THREE.Color();
 
-  // ---------- Fogatas ----------
+  // ---------- Fogatas y refugios ----------
   const fires = [];
-  const logGeo = new THREE.CylinderGeometry(0.07, 0.085, 0.95, 6).rotateZ(Math.PI / 2);
-  const logMat = new THREE.MeshLambertMaterial({ map: tex.bark.map, color: 0x9a8a7a });
   const emberGeo = new THREE.CircleGeometry(0.3, 10).rotateX(-Math.PI / 2);
-
   function buildFire(x, z) {
     const g = new THREE.Group();
     for (let i = 0; i < 5; i++) {
-      const l = new THREE.Mesh(logGeo, logMat);
+      const l = new THREE.Mesh(logGeo, woodMat);
       l.rotation.set(0, (i / 5) * Math.PI, 0.12); l.position.y = 0.14 + i * 0.025;
       l.castShadow = shadows;
       g.add(l);
     }
+    for (let i = 0; i < 8; i++) {   // anillo de piedras
+      const r = new THREE.Mesh(rockGeo, rockMat);
+      r.scale.setScalar(0.11); r.position.set(Math.cos(i * 0.785) * 0.62, 0.05, Math.sin(i * 0.785) * 0.62);
+      g.add(r);
+    }
     const ember = new THREE.Mesh(emberGeo, new THREE.MeshBasicMaterial({ color: 0xff5a14, fog: false }));
-    ember.position.y = 0.09;
+    ember.position.y = 0.09; ember.visible = false;
     g.add(ember);
     g.position.set(x, heightAt(x, z), z);
     scene.add(g);
-    const fire = { x, z, y: g.position.y, group: g, ember, fuel: 130, fake: false };
+    const fire = { x, z, y: g.position.y, group: g, ember, fuel: 0, fake: false, roofed: false };
     fires.push(fire);
     return fire;
   }
+
+  const shelters = [];
+  const leafRoofMat = leafMaterial(tex, 0x98a888);
+  function buildShelter(x, z, yaw) {
+    // Media agua: dos horcones, un travesaño y varas apoyadas, tapadas con hojas grandes.
+    const wood = new Builder(), roof = new Builder();
+    const pole = (ax, ay, az, bx, by, bz, r) => {
+      const a = new THREE.Vector3(ax, ay, az), b = new THREE.Vector3(bx, by, bz), L = a.distanceTo(b);
+      const m = new THREE.Matrix4().compose(a.clone().lerp(b, 0.5),
+        new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()), new THREE.Vector3(1, 1, 1));
+      wood.add(new THREE.CylinderGeometry(r, r, L, 5, 1), m);
+    };
+    pole(-1.2, 0, 0.9, -1.2, 1.5, 0.9, 0.04); pole(1.2, 0, 0.9, 1.2, 1.5, 0.9, 0.04); pole(-1.35, 1.48, 0.9, 1.35, 1.48, 0.9, 0.035);
+    for (let i = 0; i < 7; i++) {
+      const px = -1.15 + i * 0.383;
+      pole(px, 1.5, 0.9, px, 0.02, -1.1, 0.025);
+      for (let k = 0; k < 3; k++) roof.strip(new THREE.Vector3(px + (k - 1) * 0.1, 1.5 - k * 0.42, 0.95 - k * 0.56), -Math.PI / 2 + (i % 2 ? 0.2 : -0.2), 1.0, 0.6, 0.55, 0.12, ATLAS.bigleaf, 0, 3);
+    }
+    const g = new THREE.Group();
+    const w = new THREE.Mesh(wood.build(), woodMat), r = new THREE.Mesh(roof.build(), leafRoofMat);
+    w.castShadow = r.castShadow = shadows;
+    g.add(w, r);
+    g.position.set(x, heightAt(x, z), z); g.rotation.y = yaw;
+    scene.add(g);
+    const s = { x, z };
+    shelters.push(s);
+    return s;
+  }
+  const nearShelter = (x, z, r) => shelters.some((s) => Math.hypot(s.x - x, s.z - z) < r);
 
   const cairns = [];
   function addCairn(x, z) {
@@ -257,7 +403,18 @@ export function createWorld(scene, tex, Q) {
   }
 
   const world = {
-    items, fires, cairns, day: 1, fireLight, buildFire, addCairn, env,
+    items, fires, shelters, cairns, camps, day: 1, fireLight, buildFire, buildShelter, addCairn, env,
+    sheltered: (p) => nearShelter(p.x, p.z, 1.7),
+
+    // Punto de agua más cercano (para el sonido): la laguna o el arroyo.
+    nearestWater(p) {
+      let bx = WORLD.pond.x, bz = WORLD.pond.z, by = 0, bd = Math.max(0, pondDist(p.x, p.z) - WORLD.pond.r * 0.7);
+      for (let i = 0; i < STREAM.pts.length; i += 2) {
+        const s = STREAM.pts[i], d = Math.hypot(s.x - p.x, s.z - p.z);
+        if (d < bd) { bd = d; bx = s.x; bz = s.z; by = STREAM.level[i]; }
+      }
+      return { x: bx, y: by, z: bz, stream: by > 0.05 };
+    },
 
     // Empuja la posición fuera de troncos, rocas grandes y fogatas.
     collide(p) {
@@ -267,7 +424,7 @@ export function createWorld(scene, tex, Q) {
         if (!list) continue;
         for (const t of list) push(p, t.x, t.z, t.r + 0.35);
       }
-      for (const f of fires) push(p, f.x, f.z, 0.75);
+      for (const f of fires) push(p, f.x, f.z, 0.85);
       const d = Math.hypot(p.x, p.z);
       if (d > WORLD.radius) { p.x *= WORLD.radius / d; p.z *= WORLD.radius / d; }
     },
@@ -282,37 +439,42 @@ export function createWorld(scene, tex, Q) {
       return best ? { fire: best, dist: bd } : null;
     },
 
-    update(time, dt, p, t) {
+    // wx: { cloud, rain, wind, flash } del clima, todos de 0 a 1.
+    update(time, dt, p, t, wx) {
       const ang = ((time - 6) / 24) * Math.PI * 2;
       const elev = Math.sin(ang);
       const day = smooth(-0.22, 0.25, elev);
       world.day = day;
       sunDir.set(Math.cos(ang), elev, 0.35).normalize();
-      const dusk = Math.max(0, 1 - Math.abs(elev) * 4) * 0.75 * smooth(-0.2, 0, elev);
+      const dusk = Math.max(0, 1 - Math.abs(elev) * 4) * 0.75 * smooth(-0.2, 0, elev) * (1 - wx.cloud);
 
       // Una sola luz direccional: sol de día, luna de noche.
+      const dim = 1 - wx.cloud * 0.82;
       if (elev > 0) {
         env.lightDir.copy(sunDir);
         env.lightCol.lerpColors(C.sunLo, C.sunHi, smooth(0, 0.45, elev));
-        sun.intensity = smooth(0, 0.18, elev) * 3.2;
+        env.lightPow = smooth(0, 0.18, elev) * 3.4 * dim;
       } else {
         env.lightDir.copy(sunDir).negate();
         env.lightCol.copy(C.moon);
-        sun.intensity = smooth(0, 0.2, -elev) * 0.32;
+        env.lightPow = smooth(0, 0.2, -elev) * 0.32 * dim;
       }
-      sun.color.copy(env.lightCol);
+      sun.color.copy(env.lightCol).lerp(C.flash, Math.min(1, wx.flash));
+      sun.intensity = env.lightPow + wx.flash * 5;
       snap.set(Math.round(p.x / 4) * 4, 0, Math.round(p.z / 4) * 4);
       sun.target.position.copy(snap);
       sun.position.copy(snap).addScaledVector(env.lightDir, 110);
 
-      hemi.intensity = lerp(0.13, 1.0, day);
+      hemi.intensity = lerp(0.13, 1.0, day) * (1 - wx.cloud * 0.35) + wx.flash * 1.5;
       hemi.color.lerpColors(C.hemiN, C.hemiD, day);
       hemi.groundColor.lerpColors(C.gndN, C.gndD, day);
-      env.horizon.lerpColors(C.horN, C.horD, day).lerp(C.horDusk, dusk * 0.3);
-      env.zenith.lerpColors(C.zenN, C.zenD, day).lerp(C.zenDusk, dusk);
-      scene.fog.color.copy(env.horizon);
-      // En calidades bajas la niebla es más densa para tapar el recorte de distancia.
-      scene.fog.density = Math.max(lerp(0.045, 0.016, day), 2.3 / Q.view);
+      tmpC.copy(C.grey).multiplyScalar(lerp(0.035, 1, day));
+      env.horizon.lerpColors(C.horN, C.horD, day).lerp(C.horDusk, dusk * 0.3).lerp(tmpC, wx.cloud * 0.85);
+      env.zenith.lerpColors(C.zenN, C.zenD, day).lerp(C.zenDusk, dusk).lerp(tmpC.multiplyScalar(0.8), wx.cloud * 0.85);
+      scene.fog.color.copy(env.horizon).lerp(C.flash, wx.flash * 0.15);
+      // Niebla: más densa de noche, al amanecer, con lluvia, y en calidades bajas (tapa el recorte).
+      const dawn = Math.max(0, 1 - Math.abs(time - 6.8) / 2.6);
+      scene.fog.density = Math.max(lerp(0.045, 0.016, day) + dawn * 0.014 + wx.rain * 0.012, 2.3 / Q.view);
       env.fogRange = 2.3 / scene.fog.density;
 
       const su = sky.material.uniforms;
@@ -321,23 +483,26 @@ export function createWorld(scene, tex, Q) {
       su.uSun.value.copy(sunDir); su.uMoon.value.copy(sunDir).negate();
       su.uSunCol.value.copy(C.sunLo).lerp(C.sunHi, smooth(0, 0.45, elev));
       su.uDusk.value = dusk; su.uNight.value = 1 - day; su.uDay.value = smooth(-0.08, 0.05, elev);
-      const wu = water.material.uniforms;
-      wu.uTime.value = t; wu.uHorizon.value.copy(env.horizon); wu.uZenith.value.copy(env.zenith);
-      wu.uLightDir.value.copy(env.lightDir); wu.uLightCol.value.copy(env.lightCol).multiplyScalar(sun.intensity);
+      su.uCloud.value = wx.cloud; su.uTime.value = t * (1 + wx.wind * 3); su.uFlash.value = wx.flash;
+      const wu = waterMat.uniforms;
+      wu.uTime.value = t; wu.uHorizon.value.copy(env.horizon); wu.uZenith.value.copy(env.zenith); wu.uRain.value = wx.rain;
+      wu.uLightDir.value.copy(env.lightDir); wu.uLightCol.value.copy(env.lightCol).multiplyScalar(env.lightPow);
 
-      U.time.value = t; U.player.value.copy(p);
+      U.time.value = t; U.player.value.copy(p); U.wind.value = 0.7 + wx.wind * 2.6;
+      wet.value += ((wx.rain > 0.1 ? 1 : 0) - wet.value) * Math.min(1, dt * 0.05);
       forest.cull(p.x, p.z, env.fogRange);
-      grass.update(p.x, p.z); ferns.update(p.x, p.z);
+      grass.update(p.x, p.z); ferns.update(p.x, p.z); leafy.update(p.x, p.z);
 
       for (const it of items) {
         if (it.alive) it.mesh.visible = Math.abs(it.x - p.x) + Math.abs(it.z - p.z) < env.fogRange;
-        if (it.type === 'bush' && !it.full && (it.regrow -= dt) <= 0) { it.full = true; it.berries.visible = true; }
+        if (it.full === false && (it.regrow -= dt) <= 0) { it.full = true; (it.part || it.mesh).visible = true; if (!it.part) it.mesh.scale.multiplyScalar(2); }
       }
 
-      // Fogatas: consumo, brasas, y la "mentira" de verla apagada.
+      // Fogatas: consumo (más rápido bajo la lluvia sin techo), brasas, y la "mentira" de verla apagada.
       let lightFire = null, ld = Infinity;
       for (const f of fires) {
-        if (f.fuel > 0) f.fuel = Math.max(0, f.fuel - dt);
+        f.roofed = nearShelter(f.x, f.z, 3.6);
+        if (f.fuel > 0) f.fuel = Math.max(0, f.fuel - dt * (1 + (f.roofed ? 0 : wx.rain * 3)));
         const d = Math.hypot(f.x - p.x, f.z - p.z);
         if (f.fake && d < 4.5) f.fake = false;
         const shown = f.fuel > 0 && !f.fake;

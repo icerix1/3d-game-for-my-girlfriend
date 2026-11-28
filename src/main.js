@@ -1,10 +1,15 @@
 import * as THREE from 'three';
-import { createWorld, heightAt, waterDepth, lerp, WORLD } from './world.js';
+import { createWorld, heightAt, waterDepth } from './world.js';
 import { GameAudio } from './audio.js';
 import { Mind } from './mind.js';
 import { pickQuality, saveQuality } from './quality.js';
 import { loadTextures } from './textures.js';
-import { createFireFX, createPost } from './fx.js';
+import { createFireFX, createPost, createRain, createFireflies, createFootprints } from './fx.js';
+import { U } from './vegetation.js';
+import { Weather } from './weather.js';
+import { Survival, renderBody, bodySummary } from './survival.js';
+import { createHands } from './hands.js';
+import { createFauna } from './fauna.js';
 
 const HOUR = 25;            // segundos reales por hora de juego (un día = 10 min)
 const EYE = 1.65;
@@ -26,17 +31,22 @@ renderer.toneMappingExposure = 1.15;
 renderer.shadowMap.enabled = Q.shadow > 0;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(72, 1, 0.1, Q.far);
+const camera = new THREE.PerspectiveCamera(72, 1, 0.08, Q.far);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 const torch = new THREE.SpotLight(0xfff0d0, 0, 45, 0.5, 0.7, 1.4);
-torch.position.set(0.25, -0.2, 0);
-torch.target.position.set(0, 0, -1);
+torch.position.set(0.2, -0.22, -0.62);
+torch.target.position.set(0.02, -0.02, -2);
+if (Q.torchShadow) { torch.castShadow = true; torch.shadow.mapSize.set(512, 512); torch.shadow.camera.near = 0.6; torch.shadow.camera.far = 40; torch.shadow.bias = -0.002; }
 camera.add(torch, torch.target);
 
-const tex = loadTextures(Math.min(Q.aniso, renderer.capabilities.getMaxAnisotropy()));
+const tex = loadTextures(Math.min(Q.aniso, renderer.capabilities.getMaxAnisotropy()), Q.atlas);
 const world = createWorld(scene, tex, Q);
 const fireFX = createFireFX(scene, tex.dot, Q.particles);
+const rain = createRain(scene, Q.rain);
+const flies = createFireflies(scene, tex.dot, Q.flies);
+const prints = createFootprints(scene, tex.dot);
+const hands = createHands(camera);
 const post = Q.post ? createPost(renderer, scene, camera, Q) : null;
 if (post) { post.uniforms.uExposure.value = 1.15; $('vignette').hidden = true; }
 
@@ -46,7 +56,8 @@ function resize() {
   if (post) { post.composer.setPixelRatio(pixelRatio); post.composer.setSize(innerWidth, innerHeight); }
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
-  fireFX.setScale((innerHeight * pixelRatio) / (2 * Math.tan((camera.fov * Math.PI) / 360)));
+  const scale = (innerHeight * pixelRatio) / (2 * Math.tan((camera.fov * Math.PI) / 360));
+  fireFX.setScale(scale); flies.material.uniforms.uScale.value = scale;
 }
 addEventListener('resize', resize);
 resize();
@@ -65,26 +76,6 @@ function adaptResolution(dt) {
   if (Math.abs(next - pixelRatio) > 0.02) { pixelRatio = next; resize(); }
 }
 
-// ---------- Estado ----------
-const audio = new GameAudio();
-const game = {
-  world, audio, Q, renderer,
-  player: { pos: new THREE.Vector3(0, 0, 0), yaw: -2.2, pitch: 0 },
-  stats: { health: 100, hunger: 70, thirst: 60, energy: 80, warmth: 60, sanity: 85 },
-  time: 16.5, dayN: 1, alive: 0,
-  sticks: 0, lightOn: false, flicker: 0,
-  running: false, paused: false, sleeping: false,
-};
-if (params.has('cordura')) game.stats.sanity = +params.get('cordura');
-if (params.has('hora')) game.time = +params.get('hora');
-if (params.has('palos')) game.sticks = +params.get('palos');
-const mind = game.mind = new Mind(game);
-window.__game = game;
-
-const { player, stats } = game;
-const fwd = new THREE.Vector3();
-let stepDist = 0, bob = 0, target = null, nearWater = false, tSec = 0;
-
 // ---------- Mensajes ----------
 function msg(text) {
   const d = document.createElement('div');
@@ -96,16 +87,43 @@ function msg(text) {
   setTimeout(() => row.remove(), 5000);
 }
 
+// ---------- Estado ----------
+const audio = new GameAudio();
+const surv = new Survival(msg);
+const weather = new Weather(params.get('clima'));
+weather.onThunder = (far) => audio.thunder(far);
+const fauna = createFauna(scene, audio);
+const game = {
+  world, audio, Q, renderer, surv, weather, fauna,
+  player: { pos: new THREE.Vector3(0, 0, 0), yaw: -2.2, pitch: 0 },
+  stats: surv.stats,
+  time: 16.5, dayN: 1, alive: 0,
+  lightOn: false, battery: 100, flicker: 0,
+  running: false, paused: false, sleeping: false, bodyOpen: false, busy: null,
+};
+if (params.has('cordura')) game.stats.sanity = +params.get('cordura');
+if (params.has('hora')) game.time = +params.get('hora');
+if (params.has('palos')) { surv.inv.palo = +params.get('palos'); surv.inv.yesca = 3; surv.inv.hoja = 6; }
+const mind = game.mind = new Mind(game);
+window.__game = game;
+game.step = (n) => { for (let i = 0; i < n && game.running; i++) update(0.05); };   // para pruebas
+
+const { player, stats } = game;
+const inv = surv.inv;
+const fwd = new THREE.Vector3(), fwd3 = new THREE.Vector3(), tmpV = new THREE.Vector3();
+let stepDist = 0, bob = 0, target = null, tSec = 0, lastYaw = player.yaw, roll = 0, sprintToggle = false;
+let breathT = 2, waterT = 0, water = null, leechWarn = 0;
+
 // ---------- Entrada ----------
 const keys = new Set();
 const input = { x: 0, y: 0 };
 let locked = false, everLocked = false, dragging = false;
+const KEYMAP = { KeyE: 'use', KeyG: 'alt', KeyH: 'boil', KeyQ: 'fire', KeyT: 'shelter', KeyR: 'sleep', KeyF: 'light', KeyB: 'body', KeyV: 'sip' };
 
 addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (!game.running || game.paused || e.repeat) return;
-  const map = { KeyE: 'use', KeyQ: 'fire', KeyR: 'sleep', KeyF: 'light' };
-  if (map[e.code]) doAction(map[e.code]);
+  if (KEYMAP[e.code]) doAction(KEYMAP[e.code]);
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
@@ -117,7 +135,7 @@ function look(dx, dy, k) {
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
   if (locked) { everLocked = true; setPaused(false); }
-  else if (everLocked && game.running) setPaused(true);
+  else if (everLocked && game.running && !game.bodyOpen) setPaused(true);
 });
 function lockPointer() {
   if (isTouch || !canvas.requestPointerLock) return;
@@ -165,19 +183,32 @@ document.addEventListener('mousemove', (e) => { if (locked) look(e.movementX, e.
 addEventListener('contextmenu', (e) => e.preventDefault());
 
 // ---------- Acciones ----------
+const USE_LABEL = {
+  stick: 'Agarrar palo', bush: 'Comer bayas', mushroom: 'Comer hongos', tinder: 'Juntar pasto seco (yesca)',
+  leaf: 'Cortar hojas', herb: 'Juntar hierba', can: 'Agarrar lata', pack: 'Revisar mochila', log: 'Juntar leña', water: 'Beber',
+};
 function availableActions() {
   const a = [];
+  if (game.busy) return a;
   if (target) {
-    if (target.type === 'stick') a.push(['use', 'Agarrar palo', 'E']);
-    if (target.type === 'bush') a.push(['use', 'Comer bayas', 'E']);
-    if (target.type === 'water') a.push(['use', 'Beber', 'E']);
     if (target.type === 'fire') {
-      if (game.sticks > 0) a.push(['use', target.fire.fuel > 0 ? 'Echar un palo' : 'Reavivar (1 palo)', 'E']);
-      if (target.fire.fuel > 0) a.push(['sleep', 'Dormir', 'R']);
+      const f = target.fire;
+      if (f.fuel <= 0) a.push(['use', inv.yesca > 0 ? 'Encender (1 yesca)' : 'Encender (falta yesca)', 'E']);
+      else {
+        if (inv.palo > 0) a.push(['use', 'Echar un palo', 'E']);
+        if (inv.lena > 0) a.push(['alt', 'Echar leña', 'G']);
+        if (surv.can === 'sucia') a.push(['boil', 'Hervir el agua', 'H']);
+      }
+    } else {
+      a.push(['use', USE_LABEL[target.type], 'E']);
+      if (target.type === 'water' && surv.can && surv.can !== 'limpia') a.push(['alt', 'Llenar la lata', 'G']);
     }
   }
-  if (game.sticks >= 3) a.push(['fire', 'Hacer fogata (3 palos)', 'Q']);
-  a.push(['light', game.lightOn ? 'Apagar linterna' : 'Linterna', 'F']);
+  const lit = target && target.type === 'fire' && target.fire.fuel > 0;
+  if (lit || world.sheltered(player.pos)) a.push(['sleep', 'Dormir', 'R']);
+  if (surv.can === 'sucia' || surv.can === 'limpia') a.push(['sip', surv.can === 'limpia' ? 'Beber de la lata' : 'Beber de la lata (sin hervir)', 'V']);
+  if (inv.palo >= 3) a.push(['fire', 'Hacer fogata (3 palos)', 'Q']);
+  if (inv.palo >= 6 && inv.hoja >= 6) a.push(['shelter', 'Armar refugio (6 palos, 6 hojas)', 'T']);
   return a;
 }
 let actionSig = '';
@@ -196,47 +227,142 @@ function renderActions() {
     box.appendChild(b);
   }
 }
+for (const b of document.querySelectorAll('#quick button')) b.addEventListener('click', () => doAction(b.dataset.a));
+
+// Acción que lleva tiempo: hay que quedarse quieto hasta que termine.
+function startBusy(label, dur, done) {
+  game.busy = { label, t: 0, dur, done, x: player.pos.x, z: player.pos.z };
+  $('progress').hidden = false; $('progress').firstChild.textContent = label;
+}
+function stopBusy(finished) {
+  const b = game.busy;
+  game.busy = null; $('progress').hidden = true; actionSig = '';
+  if (finished) b.done(); else msg('Te moviste y lo dejaste a medias.');
+}
+
+function lightFire(f) {
+  if (inv.yesca < 1) { msg('Necesitás yesca: pasto seco, del amarillento.'); return; }
+  audio.strike(); hands.reach();
+  startBusy('Encendiendo…', 3.5, () => {
+    inv.yesca--;
+    const exposed = weather.rain > 0.1 && !f.roofed;
+    const chance = exposed ? 0.5 - weather.rain * 0.3 : 0.92;
+    if (Math.random() < chance) { f.fuel = 110; f.fake = false; msg('Prendió. Echale palos o leña para que dure.'); }
+    else msg(exposed ? 'La lluvia mojó la yesca. No prendió.' : 'La yesca se consumió sin prender. Probá de nuevo.');
+  });
+}
 
 function doAction(id) {
   if (game.sleeping || !game.running) return;
-  if (id === 'light') { game.lightOn = !game.lightOn; audio.pickup(); return; }
+  if (id === 'body') return toggleBody();
+  if (id === 'run') { sprintToggle = !sprintToggle; $('q-run').classList.toggle('on', sprintToggle); return; }
+  if (id === 'light') {
+    if (!game.lightOn && game.battery <= 0 && inv.pila < 1) { msg('La linterna no tiene pilas.'); return; }
+    game.lightOn = !game.lightOn; audio.pickup(); return;
+  }
+  if (game.busy || game.bodyOpen) return;
+  const ahead = (d) => ({ x: player.pos.x + fwd.x * d, z: player.pos.z + fwd.z * d });
+
   if (id === 'fire') {
-    if (game.sticks < 3) { msg('Necesitás 3 palos para una fogata.'); return; }
-    const x = player.pos.x + fwd.x * 2.2, z = player.pos.z + fwd.z * 2.2;
-    if (waterDepth(x, z) > -0.15) { msg('Acá está demasiado mojado.'); return; }
-    game.sticks -= 3;
-    world.buildFire(x, z);
-    msg('Encendiste una fogata. Echale palos para que no se apague.');
+    if (inv.palo < 3) { msg('Necesitás 3 palos para una fogata.'); return; }
+    const p = ahead(2.2);
+    if (waterDepth(p.x, p.z) > -0.15) { msg('Acá está demasiado mojado.'); return; }
+    inv.palo -= 3;
+    const f = world.buildFire(p.x, p.z);
+    if (inv.yesca > 0) lightFire(f); else msg('Armaste la fogata. Para encenderla necesitás yesca (pasto seco).');
+    return;
+  }
+  if (id === 'shelter') {
+    if (inv.palo < 6 || inv.hoja < 6) { msg('Para un refugio necesitás 6 palos y 6 hojas grandes.'); return; }
+    const p = ahead(2.4);
+    if (waterDepth(p.x, p.z) > -0.15) { msg('Acá está demasiado mojado.'); return; }
+    startBusy('Armando el refugio…', 5, () => {
+      inv.palo -= 6; inv.hoja -= 6;
+      world.buildShelter(p.x, p.z, player.yaw);
+      msg('Refugio listo. Ahí abajo no te mojás, y podés dormir.');
+    });
     return;
   }
   if (id === 'sleep') {
-    if (target && target.type === 'fire' && target.fire.fuel > 0) sleep(target.fire);
-    else msg('Solo podés dormir junto a una fogata encendida.');
+    const fire = target && target.type === 'fire' && target.fire.fuel > 0 ? target.fire : null;
+    if (fire || world.sheltered(player.pos)) sleep(fire);
+    else msg('Solo podés dormir junto a una fogata encendida o en un refugio.');
     return;
   }
-  if (id !== 'use' || !target) return;
-  if (target.type === 'stick') {
-    target.item.alive = false; target.item.mesh.visible = false;
-    game.sticks++; audio.pickup();
-  } else if (target.type === 'bush') {
-    const it = target.item;
-    if (!it.full) { msg('No le quedan bayas.'); return; }
-    it.full = false; it.berries.visible = false; it.regrow = HOUR * 30;
-    stats.hunger = clamp(stats.hunger + 20); stats.thirst = clamp(stats.thirst + 3);
-    audio.eat();
-  } else if (target.type === 'water') {
-    stats.thirst = clamp(stats.thirst + 35); audio.drink();
-    if (Math.random() < 0.25) {
-      stats.hunger = clamp(stats.hunger - 12); stats.sanity = clamp(stats.sanity - 6);
-      msg('El agua tenía un gusto raro. Te revuelve el estómago.');
-    }
-  } else if (target.type === 'fire') {
-    if (game.sticks < 1) return;
-    game.sticks--;
-    const f = target.fire;
-    f.fuel = Math.min(420, f.fuel + 55); f.fake = false;
-    audio.pickup();
+  if (id === 'sip') {
+    if (surv.can !== 'sucia' && surv.can !== 'limpia') return;
+    surv.drink(40, surv.can === 'limpia'); surv.can = 'vacia'; audio.drink();
+    return;
   }
+  if (!target) return;
+  const it = target.item;
+
+  if (target.type === 'fire') {
+    const f = target.fire;
+    if (id === 'use' && f.fuel <= 0) return lightFire(f);
+    if (id === 'use' && inv.palo > 0) { inv.palo--; f.fuel = Math.min(600, f.fuel + 45); f.fake = false; audio.pickup(); }
+    if (id === 'alt' && inv.lena > 0 && f.fuel > 0) { inv.lena--; f.fuel = Math.min(600, f.fuel + 160); f.fake = false; audio.pickup(); }
+    if (id === 'boil' && surv.can === 'sucia' && f.fuel > 0) startBusy('Hirviendo el agua…', 8, () => { surv.can = 'limpia'; msg('El agua hirvió. Ya se puede tomar.'); });
+    return;
+  }
+  if (target.type === 'water') {
+    if (id === 'use') { surv.drink(35, false); audio.drink(); hands.reach(); }
+    if (id === 'alt' && surv.can && surv.can !== 'limpia') { surv.can = 'sucia'; audio.drink(); msg('Llenaste la lata. Hervila antes de tomar.'); }
+    return;
+  }
+  if (id !== 'use') return;
+  hands.reach();
+  const take = (k, n = 1) => { if (!surv.add(k, n)) return false; it.alive = false; it.mesh.visible = false; audio.pickup(); return true; };
+  switch (target.type) {
+    case 'stick': take('palo'); break;
+    case 'tinder': take('yesca'); break;
+    case 'herb': take('hierba'); break;
+    case 'leaf':
+      if (!surv.add('hoja', 3)) break;
+      it.full = false; it.regrow = HOUR * 20; it.mesh.scale.multiplyScalar(0.5); audio.pickup();
+      break;
+    case 'log':
+      if (it.left <= 0) { msg('A este tronco no le queda leña suelta.'); break; }
+      if (!surv.add('lena')) break;
+      it.left--; audio.pickup();
+      if (Math.random() < 0.12) { surv.hurt('cut', false); msg('Te clavaste una astilla en el brazo.'); }
+      break;
+    case 'can':
+      if (surv.can) { msg('Ya tenés una lata.'); break; }
+      surv.can = 'vacia'; it.alive = false; it.mesh.visible = false; audio.pickup();
+      msg('Una lata vieja. Sirve para juntar agua y hervirla.');
+      break;
+    case 'pack':
+      startBusy('Revisando la mochila…', 2, () => {
+        it.alive = false; it.mesh.visible = false;
+        surv.add('pila'); surv.add('hoja', 2);
+        stats.sanity = clamp(stats.sanity - 4);
+        msg('Pilas y poco más. Quien la dejó no volvió a buscarla.');
+      });
+      break;
+    case 'bush':
+      it.full = false; it.part.visible = false; it.regrow = HOUR * 30;
+      surv.eat(20, it.toxic); stats.thirst = clamp(stats.thirst + 3); audio.eat();
+      if (it.toxic) msg('Estas bayas eran más oscuras. Tienen un gusto amargo.');
+      break;
+    case 'mushroom':
+      it.alive = false; it.mesh.visible = false;
+      surv.eat(13, it.toxic); audio.eat();
+      if (it.toxic) msg('Tenían pintas claras en el sombrero. Saben raro.');
+      break;
+  }
+}
+
+function toggleBody() {
+  game.bodyOpen = !game.bodyOpen;
+  $('body').hidden = !game.bodyOpen;
+  if (game.bodyOpen) { surv.dirty = true; if (document.exitPointerLock && locked) document.exitPointerLock(); }
+  else lockPointer();
+}
+$('body-close').onclick = toggleBody;
+function drawBody() {
+  renderBody(surv, $('limbs'), (i) => { const r = surv.treat(i); if (r) msg(r); audio.pickup(); });
+  $('body-info').textContent = bodySummary(surv);
 }
 
 function sleep(fire) {
@@ -248,19 +374,25 @@ function sleep(fire) {
     hours = Math.min(hours, 9);
     const disturbed = stats.sanity < 40;
     if (disturbed) hours = Math.min(hours, 1.5 + Math.random() * 2);
+    const roofed = world.sheltered(player.pos), soaked = weather.rain > 0.2 && !roofed;
     advance(hours * HOUR);
-    stats.energy = clamp(stats.energy + hours * 12);
+    weather.left -= hours * HOUR * 0.5;
+    stats.energy = clamp(stats.energy + hours * (roofed ? 13 : 11));
     stats.hunger = clamp(stats.hunger - hours * 2.5);
     stats.thirst = clamp(stats.thirst - hours * 3.5);
-    stats.sanity = clamp(stats.sanity + (disturbed ? 3 : hours * 5));
-    stats.warmth = clamp(Math.max(stats.warmth, 55));
-    fire.fuel = Math.max(0, fire.fuel - hours * 14);
+    stats.sanity = clamp(stats.sanity + (disturbed ? 3 : hours * (roofed ? 6 : 5)));
+    stats.stamina = 100;
+    if (fire) { stats.warmth = clamp(Math.max(stats.warmth, 55)); fire.fuel = Math.max(0, fire.fuel - hours * 14); }
+    else if (night) stats.warmth = clamp(stats.warmth - 25);
+    if (soaked) { surv.wet = 1; stats.warmth = clamp(stats.warmth - 25); stats.health = clamp(stats.health - 6); }
     $('fade').classList.remove('on');
     game.sleeping = false;
     if (disturbed) {
       msg('Algo te despertó.');
       mind.trigger(0, Math.random() < 0.5 ? 'breath' : 'whisper');
-    } else msg(fire.fuel > 0 ? 'Dormiste. El fuego sigue encendido.' : 'Dormiste. El fuego se apagó.');
+    } else if (soaked) msg('Dormiste bajo la lluvia. Estás empapado y helado.');
+    else if (fire) msg(fire.fuel > 0 ? 'Dormiste. El fuego sigue encendido.' : 'Dormiste. El fuego se apagó.');
+    else msg('Dormiste en el refugio. Sin fuego, la noche se hizo larga.');
   }, 1600);
 }
 
@@ -274,6 +406,8 @@ function advance(seconds) {
 function update(dt) {
   tSec += dt;
   advance(dt);
+  weather.update(dt);
+  const sheltered = world.sheltered(player.pos);
 
   // Movimiento
   let mx = input.x, my = input.y;
@@ -281,65 +415,83 @@ function update(dt) {
   if (keys.has('KeyS') || keys.has('ArrowDown')) my += 1;
   if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1;
   if (keys.has('KeyD') || keys.has('ArrowRight')) mx += 1;
+  if (game.bodyOpen) mx = my = 0;
   const mag = Math.min(1, Math.hypot(mx, my));
-  const sprint = keys.has('ShiftLeft') && stats.energy > 5 && my < 0;
+  const moving = mag > 0.05;
+  const sprint = (keys.has('ShiftLeft') || sprintToggle) && moving && my < 0 && !surv.winded && stats.energy > 5;
   const sin = Math.sin(player.yaw), cos = Math.cos(player.yaw);
   fwd.set(-sin, 0, -cos);
-  const wading = waterDepth(player.pos.x, player.pos.z) > 0.25;
-  let speed = (sprint ? 5.6 : 3.2) * (wading ? 0.55 : 1) * (stats.energy < 10 ? 0.7 : 1);
-  if (mag > 0.05) {
+  const depth = waterDepth(player.pos.x, player.pos.z);
+  const wading = depth > 0.25;
+  const legHurt = surv.wounds.some((w) => w.part > 1 && w.type === 'cut' && !w.bandaged);
+  const speed = (sprint ? 5.6 : 3.2) * (wading ? 0.55 : 1) * (stats.energy < 10 ? 0.7 : 1) * (surv.overloaded ? 0.8 : 1) * (legHurt ? 0.85 : 1);
+  if (moving) {
     const n = Math.hypot(mx, my);
     const dx = (mx / n) * cos + (my / n) * sin, dz = -(mx / n) * sin + (my / n) * cos;
-    const before = player.pos.clone();
+    const bx = player.pos.x, bz = player.pos.z;
     player.pos.x += dx * speed * mag * dt;
     player.pos.z += dz * speed * mag * dt;
     world.collide(player.pos);
-    const moved = Math.hypot(player.pos.x - before.x, player.pos.z - before.z);
+    const moved = Math.hypot(player.pos.x - bx, player.pos.z - bz);
     stepDist += moved; bob += moved * 3.6;
-    if (stepDist > (sprint ? 2.1 : 1.6)) { stepDist = 0; audio.step(wading ? 0.35 : 0.22); mind.onStep(); }
+    if (stepDist > (sprint ? 2.1 : 1.6)) {
+      stepDist = 0;
+      audio.step(wading ? 0.35 : 0.22, null, depth > 0.05); mind.onStep();
+      if (depth > -0.7 && depth < 0.05) prints.add(player.pos.x, heightAt(player.pos.x, player.pos.z), player.pos.z, player.yaw);
+    }
   }
   const ground = heightAt(player.pos.x, player.pos.z);
   player.pos.y = ground + EYE;
-  const mad = Math.max(0, 1 - stats.sanity / 40);
+  if (game.busy) {
+    const b = game.busy;
+    if (Math.hypot(player.pos.x - b.x, player.pos.z - b.z) > 1.2) stopBusy(false);
+    else { b.t += dt; $('progress').lastChild.firstChild.style.width = Math.min(100, (b.t / b.dur) * 100) + '%'; if (b.t >= b.dur) stopBusy(true); }
+  }
+
+  // Cámara: balanceo al caminar, inclinación al girar y al ir de costado, pulso cuando estás mal
+  const mad = Math.max(0, 1 - stats.sanity / 40), sick = surv.poison > 0 || surv.fever ? 1 : 0;
+  const turn = (player.yaw - lastYaw) / Math.max(dt, 0.001);
+  lastYaw = player.yaw;
+  roll += ((-mx * 0.018 * (moving ? 1 : 0) + clamp(turn * 0.006, -0.03, 0.03)) - roll) * Math.min(1, dt * 6);
   camera.position.copy(player.pos);
-  camera.position.y += Math.sin(bob) * 0.045;
-  camera.rotation.set(player.pitch, player.yaw, Math.sin(tSec * 0.7) * 0.025 * mad);
+  camera.position.y += Math.sin(bob * 2) * 0.035 * (sprint ? 1.5 : 1) + Math.sin(tSec * 1.6) * 0.006;
+  camera.position.x += Math.cos(bob) * 0.02 * cos; camera.position.z -= Math.cos(bob) * 0.02 * sin;
+  camera.rotation.set(player.pitch + Math.sin(bob * 2) * 0.004, player.yaw, roll + Math.sin(tSec * 0.7) * 0.025 * (mad + sick * 0.6));
+  camera.updateMatrixWorld();
 
-  world.update(game.time, dt, player.pos, tSec);
-  const night = 1 - world.day;
+  world.update(game.time, dt, player.pos, tSec, weather);
+  const night = 1 - world.day, env = world.env;
+  U.sunV.value.copy(env.lightDir).transformDirection(camera.matrixWorldInverse);
+  U.sunC.value.copy(env.lightCol).multiplyScalar(env.lightPow * 0.5);
 
-  // Linterna
+  // Linterna: gasta pilas, y con poca carga se apaga de a ratos
+  if (game.lightOn) {
+    game.battery -= dt * (100 / 420);
+    if (game.battery <= 0) {
+      if (inv.pila > 0) { inv.pila--; game.battery = 100; msg('Cambiaste las pilas de la linterna.'); }
+      else { game.battery = 0; game.lightOn = false; msg('La linterna se quedó sin pilas.'); }
+    }
+  }
   if (game.flicker > 0) game.flicker -= dt;
-  const flick = game.flicker > 0 ? (Math.random() > 0.55 ? 1 : 0.05) : 1;
-  torch.intensity = game.lightOn ? 90 * flick : 0;
+  const weak = game.battery < 20;
+  const flick = game.flicker > 0 || (weak && Math.random() < 0.04) ? (Math.random() > 0.55 ? 1 : 0.05) : 1;
+  const lit = game.lightOn ? flick * (weak ? 0.35 + game.battery / 31 : 1) : 0;
+  torch.intensity = 90 * lit;
 
   // Supervivencia
-  const lit = world.litFire(player.pos);
-  const byFire = lit && lit.dist < 7 && !lit.fire.fake;
-  stats.hunger = clamp(stats.hunger - 0.14 * dt);
-  stats.thirst = clamp(stats.thirst - 0.2 * dt);
-  stats.energy = clamp(stats.energy - (mag > 0.05 ? (sprint ? 0.32 : 0.13) : 0.08) * dt);
-  let ambient = lerp(18, 70, world.day) - (wading ? 25 : 0);
-  if (byFire) ambient = 95;
-  stats.warmth = clamp(stats.warmth + (ambient - stats.warmth) * 0.03 * dt);
-
-  let ds = lerp(-0.25, 0.15, world.day);
-  if (night > 0.5 && game.lightOn) ds += 0.12;
-  if (byFire) ds += 0.75;
-  if (stats.hunger < 25) ds -= 0.1;
-  if (stats.thirst < 25) ds -= 0.1;
-  if (stats.energy < 20) ds -= 0.15;
-  if (stats.warmth < 25) ds -= 0.1;
-  stats.sanity = clamp(stats.sanity + ds * dt);
-
-  let dh = 0;
-  if (stats.hunger <= 0) dh -= 0.35;
-  if (stats.thirst <= 0) dh -= 0.5;
-  if (stats.energy <= 0) dh -= 0.2;
-  if (stats.warmth < 25) dh -= 0.25;
-  if (dh === 0 && stats.hunger > 40 && stats.thirst > 40) dh = 0.12;
-  stats.health = clamp(stats.health + dh * dt);
+  const fireNear = world.litFire(player.pos);
+  const byFire = !!(fireNear && fireNear.dist < 7 && !fireNear.fire.fake);
+  surv.update(dt, { day: world.day, cloud: weather.cloud, rain: weather.rain, byFire, wading, sheltered, moving, sprint, lightOn: game.lightOn });
   if (stats.health <= 0) return die();
+  // Tropezar corriendo a oscuras, y sanguijuelas en el agua
+  if (sprint && night > 0.6 && !game.lightOn && Math.random() < dt * 0.03) {
+    surv.hurt('cut', true); stats.stamina = clamp(stats.stamina - 35);
+    msg('Tropezaste con una raíz. Te cortaste la pierna.');
+  }
+  if (wading && Math.random() < dt * 0.035 && surv.wounds.filter((w) => w.type === 'leech').length < 3) {
+    surv.hurt('leech', true);
+    if (tSec - leechWarn > 40) { leechWarn = tSec; setTimeout(() => msg('Sentís algo pegado en la pierna.'), 4000); }
+  }
 
   // Objetivo de interacción
   target = null;
@@ -351,18 +503,44 @@ function update(dt) {
     best = d; target = t;
   };
   for (const f of world.fires) consider(f.x, f.z, { type: 'fire', fire: f });
-  for (const it of world.items) if (it.alive && (it.type !== 'bush' || it.full)) consider(it.x, it.z, { type: it.type, item: it });
-  nearWater = waterDepth(player.pos.x, player.pos.z) > -0.3;
-  if (!target && nearWater) target = { type: 'water' };
+  for (const it of world.items) {
+    if (!it.alive || it.full === false) continue;
+    if (Math.abs(it.x - player.pos.x) > 7 || Math.abs(it.z - player.pos.z) > 7) continue;
+    if (it.len) {   // tronco: el punto más cercano a lo largo
+      const s = clamp((player.pos.x - it.x) * it.dx + (player.pos.z - it.z) * it.dz, -it.len / 2, it.len / 2);
+      consider(it.x + it.dx * s, it.z + it.dz * s, { type: 'log', item: it });
+    } else consider(it.x, it.z, { type: it.type, item: it });
+  }
+  if (!target && depth > -0.3) target = { type: 'water' };
 
   mind.update(dt);
   camera.getWorldDirection(fwd3);
-  audio.update(dt, { pos: player.pos, fwd: fwd3, day: world.day, sanity: stats.sanity, fire: world.env.fire });
-  fireFX.update(dt, world.env.fire);
-  if (post) { post.uniforms.uTime.value = tSec; post.uniforms.uMad.value = Math.max(0, 1 - stats.sanity / 55); }
+
+  // Vaho con frío
+  if ((stats.warmth < 45 || night > 0.6) && (breathT -= dt) <= 0) { breathT = sprint ? 1.2 : 3.4; fireFX.breath(camera.position, fwd3); }
+  fireFX.update(dt, env.fire);
+
+  // Lluvia y luciérnagas
+  rain.visible = weather.rain > 0.02;
+  const ru = rain.material.uniforms;
+  ru.uTime.value = tSec; ru.uCam.value.copy(camera.position); ru.uAmount.value = weather.rain; ru.uWind.value = weather.wind; ru.uRoof.value = sheltered ? 1 : 0;
+  ru.uTint.value.setScalar(0.25 + world.day * 0.6 + weather.flash);
+  const fu = flies.material.uniforms;
+  fu.uTime.value = tSec; fu.uCam.value.copy(camera.position); fu.uAmount.value = Math.max(0, night - 0.5) * 2 * (1 - Math.min(1, weather.rain * 3));
+  flies.visible = fu.uAmount.value > 0.01;
+
+  const scared = Math.max(mad, stats.energy < 10 ? 0.6 : 0, stats.warmth < 25 ? 0.8 : 0);
+  hands.update(dt, { torch: game.lightOn, lit, warm: byFire && !moving && fireNear.dist < 3.2, bob, tremble: scared, moving: moving ? 1 : 0, t: tSec });
+  fauna.update(dt, { pos: player.pos, yaw: player.yaw, day: world.day, moving, lightOn: game.lightOn, sanity: stats.sanity, rain: weather.rain, fogRange: env.fogRange, t: tSec });
+
+  if ((waterT -= dt) <= 0) { waterT = 0.5; water = world.nearestWater(player.pos); }
+  audio.update(dt, {
+    pos: player.pos, fwd: fwd3, day: world.day, sanity: stats.sanity, fire: env.fire, water,
+    rain: weather.rain, wind: weather.wind, roofed: sheltered, exert: clamp((45 - stats.stamina) / 45, 0, 1),
+  });
+  if (post) { post.uniforms.uTime.value = tSec; post.uniforms.uMad.value = Math.max(0, 1 - stats.sanity / 55); post.uniforms.uSick.value += (sick - post.uniforms.uSick.value) * Math.min(1, dt); }
   hud(dt);
 }
-const fwd3 = new THREE.Vector3();
 
 let hudT = 0, warned = {};
 function hud(dt) {
@@ -376,30 +554,32 @@ function hud(dt) {
   }
   const h = Math.floor(game.time), m = Math.floor((game.time - h) * 60);
   $('clock').textContent = `Día ${game.dayN} · ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-  $('inv').textContent = `Palos: ${game.sticks}`;
+  $('inv').textContent = surv.invText() + ` · Linterna ${Math.round(game.battery)}%`;
+  $('status').textContent = surv.statuses().join(' · ');
+  $('q-body').classList.toggle('alert', surv.wounds.some((w) => !w.bandaged));
   $('vignette').style.opacity = clamp((65 - stats.sanity) / 65, 0, 1).toFixed(2);
+  if (game.bodyOpen && surv.dirty) drawBody();
   const warn = (k, text) => {
     if (stats[k] < 25 && !warned[k]) { warned[k] = true; msg(text); }
     if (stats[k] > 45) warned[k] = false;
   };
   warn('hunger', 'Tenés hambre.');
   warn('thirst', 'Tenés mucha sed.');
-  warn('energy', 'Estás agotado. Necesitás dormir junto a un fuego.');
+  warn('energy', 'Estás agotado. Necesitás dormir.');
   warn('warmth', 'Te estás congelando.');
 }
 
 function die() {
   game.running = false;
   if (document.exitPointerLock) document.exitPointerLock();
-  const cause = stats.thirst <= 0 ? 'la sed' : stats.hunger <= 0 ? 'el hambre' : stats.warmth < 25 ? 'el frío' : 'el agotamiento';
   const hours = Math.floor(game.alive / HOUR);
-  $('ov-text').textContent = `Te venció ${cause}. Sobreviviste ${Math.floor(hours / 24)} día(s) y ${hours % 24} hora(s). Nadie te encontró.`;
+  $('ov-text').textContent = `Te venció ${surv.cause}. Sobreviviste ${Math.floor(hours / 24)} día(s) y ${hours % 24} hora(s). Nadie te encontró.`;
   $('ov-help').hidden = true;
-  document.querySelector('.hint').hidden = true;
+  for (const el of document.querySelectorAll('.hint')) el.hidden = true;
   $('start').textContent = 'Volver a intentar';
   $('start').onclick = () => location.reload();
   $('overlay').hidden = false;
-  for (const id of ['hud', 'actions', 'cross']) $(id).hidden = true;
+  for (const id of ['hud', 'actions', 'cross', 'quick', 'body', 'progress']) $(id).hidden = true;
 }
 
 function setPaused(p) {
@@ -422,9 +602,9 @@ $('start').onclick = () => {
   audio.start();
   if (!game.running) {
     game.running = true;
-    audio.setWater(WORLD.pond.x, WORLD.waterY, WORLD.pond.z);
-    for (const id of ['hud', 'actions', 'cross']) $(id).hidden = false;
+    for (const id of ['hud', 'actions', 'cross', 'quick']) $(id).hidden = false;
     setTimeout(() => msg('Hace frío. Pronto va a oscurecer.'), 1500);
+    setTimeout(() => msg('Hay un sendero. Juntá palos y pasto seco para el fuego.'), 7500);
   }
   game.paused = false;
   $('overlay').hidden = true;
@@ -443,5 +623,5 @@ function frame(now) {
 player.pos.y = heightAt(0, 0) + EYE;
 camera.position.copy(player.pos);
 camera.rotation.set(0, player.yaw, 0);
-world.update(game.time, 0, player.pos, 0);
+world.update(game.time, 0, player.pos, 0, weather);
 requestAnimationFrame(frame);

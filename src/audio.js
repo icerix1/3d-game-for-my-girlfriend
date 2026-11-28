@@ -1,10 +1,28 @@
-// Todo el sonido se genera con Web Audio: no hay archivos de audio.
-// Los sonidos "de miedo" usan paneo HRTF para que con auriculares se ubiquen en el espacio.
+// Sonido: grabaciones (assets/snd, CC0) cuando están disponibles, y si alguna falta
+// se usa una versión sintetizada con Web Audio. Los sonidos del mundo usan paneo HRTF
+// para que con auriculares se ubiquen en el espacio.
 
 const rnd = (a, b) => a + Math.random() * (b - a);
+const SAMPLES = ['rain', 'wind', 'fire', 'night', 'stream', 'thunder1', 'thunder2', 'step1', 'step2', 'step3', 'step4',
+  'splash1', 'splash2', 'twig1', 'twig2', 'wings', 'owl', 'pant', 'gulp', 'crunch'];
+
+// Repite una grabación encadenando copias con fundido cruzado (no hace falta que el archivo sea un loop perfecto).
+class XLoop {
+  constructor(audio, name, out, fade = 1.2) { this.a = audio; this.name = name; this.out = out; this.fade = fade; this.next = 0; }
+  tick(now) {
+    const buf = this.a.buf[this.name];
+    if (!buf || now < this.next - 0.3) return;
+    const c = this.a.ctx, t = Math.max(now, this.next), src = c.createBufferSource(), g = c.createGain();
+    src.buffer = buf;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + this.fade);
+    g.gain.setValueAtTime(1, t + buf.duration - this.fade); g.gain.linearRampToValueAtTime(0, t + buf.duration);
+    src.connect(g).connect(this.out); src.start(t);
+    this.next = t + buf.duration - this.fade;
+  }
+}
 
 export class GameAudio {
-  constructor() { this.ctx = null; this.silenceUntil = 0; this.heartT = 0; this.birdT = 5; }
+  constructor() { this.ctx = null; this.buf = {}; this.silenceUntil = 0; this.heartT = 0; this.birdT = 5; this.owlT = 30; this.pantT = 0; this.loops = []; }
 
   start() {
     if (this.ctx) { this.ctx.resume(); return; }
@@ -23,14 +41,29 @@ export class GameAudio {
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
 
+    // Cada ambiente tiene una entrada sintetizada (syn) que se apaga cuando carga la grabación.
+    const ambient = (name, build, out, sampleGain = 1) => {
+      const syn = this._gain(1), smp = this._gain(sampleGain);
+      build(syn); syn.connect(out); smp.connect(out);
+      this.loops.push({ loop: new XLoop(this, name, smp), syn, name });
+    };
+
     // Viento
     this.windFilter = this._filter('lowpass', 320, 0.4);
     this.windGain = this._gain(0.1);
-    this._loop(this.noise).connect(this.windFilter).connect(this.windGain).connect(this.master);
+    this.windGain.connect(this.master);
+    ambient('wind', (o) => this._loop(this.noise).connect(this.windFilter).connect(o), this.windGain, 2.2);
 
     // Grillos (de noche)
     this.insectGain = this._gain(0);
-    this._loop(this._crickets()).connect(this.insectGain).connect(this.master);
+    this.insectGain.connect(this.master);
+    ambient('night', (o) => this._loop(this._crickets()).connect(o), this.insectGain, 3.5);
+
+    // Lluvia (se apaga un poco bajo techo)
+    this.rainGain = this._gain(0);
+    this.rainFilter = this._filter('lowpass', 9000, 0.5);
+    this.rainGain.connect(this.rainFilter).connect(this.master);
+    ambient('rain', (o) => { const g = this._gain(0.35); this._loop(this.noise).connect(this._filter('highpass', 1800, 0.3)).connect(g).connect(o); }, this.rainGain, 2.4);
 
     // Zumbido grave y pitido fino: suben cuando baja la cordura
     this.droneGain = this._gain(0);
@@ -46,15 +79,33 @@ export class GameAudio {
     // Fogata (posicional)
     this.firePan = this._panner(2.5);
     this.fireGain = this._gain(0);
-    this._loop(this.noise).connect(this._filter('bandpass', 1100, 0.5)).connect(this.fireGain).connect(this.firePan);
+    this.fireGain.connect(this.firePan);
+    ambient('fire', (o) => this._loop(this.noise).connect(this._filter('bandpass', 1100, 0.5)).connect(o), this.fireGain, 3);
 
-    // Laguna (posicional, sirve para orientarse)
-    this.waterPan = this._panner(7);
-    const wg = this._gain(0.22);
-    this._loop(this.noise).connect(this._filter('bandpass', 650, 0.8)).connect(wg).connect(this.waterPan);
+    // Agua (posicional: la laguna o el arroyo, lo que esté más cerca)
+    this.waterPan = this._panner(6);
+    this.waterGain = this._gain(0.22);
+    this.waterGain.connect(this.waterPan);
+    ambient('stream', (o) => this._loop(this.noise).connect(this._filter('bandpass', 650, 0.8)).connect(o), this.waterGain, 2.5);
+
+    // Jadeo
+    this.pantGain = this._gain(0);
+    this.pantGain.connect(this.master);
+    this.pantLoop = new XLoop(this, 'pant', this.pantGain, 0.3);
+
+    this._loadSamples();
   }
 
-  setWater(x, y, z) { if (this.ctx) this._place(this.waterPan, x, y, z); }
+  async _loadSamples() {
+    await Promise.all(SAMPLES.map(async (n) => {
+      try {
+        const r = await fetch(`assets/snd/${n}.mp3`);
+        if (!r.ok) return;
+        this.buf[n] = await this.ctx.decodeAudioData(await r.arrayBuffer());
+      } catch { /* queda la versión sintetizada */ }
+    }));
+    for (const l of this.loops) if (this.buf[l.name]) l.syn.gain.value = 0;
+  }
 
   // ---------- utilidades ----------
   _gain(v) { const g = this.ctx.createGain(); g.gain.value = v; return g; }
@@ -87,6 +138,19 @@ export class GameAudio {
     src.connect(this._filter(type, freq, q)).connect(g).connect(dest || this.master);
     src.start(t, Math.random() * 1.5); src.stop(t + dur + 0.05);
   }
+  // Reproduce una grabación si existe. Devuelve false para que el llamador use el sintetizado.
+  _play(names, { pos = null, gain = 1, rate = 1, life = 6, lowpass = 0 } = {}) {
+    const have = [].concat(names).filter((n) => this.buf[n]);
+    if (!have.length) return false;
+    const c = this.ctx, src = c.createBufferSource(), g = this._gain(gain);
+    src.buffer = this.buf[have[Math.floor(Math.random() * have.length)]];
+    src.playbackRate.value = rate;
+    let node = src.connect(g);
+    if (lowpass) node = node.connect(this._filter('lowpass', lowpass, 0.5));
+    node.connect(pos ? this._at(pos, life) : this.master);
+    src.start();
+    return true;
+  }
   _crickets() {
     const c = this.ctx, sr = c.sampleRate, len = sr * 4;
     const buf = c.createBuffer(2, len, sr);
@@ -108,19 +172,40 @@ export class GameAudio {
   }
 
   // ---------- sonidos del mundo ----------
-  step(vol = 0.22, pos = null) {
+  step(vol = 0.22, pos = null, wet = false) {
     if (!this.ctx) return;
+    if (this._play(wet ? ['splash1', 'splash2'] : ['step1', 'step2', 'step3', 'step4'], { pos, gain: vol * (pos ? 5 : 2.4), rate: rnd(0.9, 1.12), life: 2 })) return;
     const dest = pos ? this._at(pos, 2) : null;
     this._burst({ dest, dur: 0.13, freq: rnd(450, 900), gain: vol });
     this._burst({ dest, dur: 0.07, type: 'bandpass', freq: rnd(2500, 4000), q: 0.7, gain: vol * 0.35, when: 0.02 });
   }
+  stepAt(pos) { this.step(0.5, pos); }
   pickup() { if (this.ctx) this._burst({ dur: 0.09, type: 'bandpass', freq: 1800, gain: 0.25 }); }
-  eat() { if (!this.ctx) return; for (let i = 0; i < 3; i++) this._burst({ dur: 0.08, type: 'bandpass', freq: rnd(700, 1300), q: 2, gain: 0.3, when: i * 0.22 }); }
-  drink() { if (!this.ctx) return; for (let i = 0; i < 3; i++) this._burst({ dur: 0.16, type: 'bandpass', freq: rnd(350, 600), q: 4, gain: 0.5, when: i * 0.35 }); }
+  eat() {
+    if (!this.ctx || this._play('crunch', { gain: 0.9 })) return;
+    for (let i = 0; i < 3; i++) this._burst({ dur: 0.08, type: 'bandpass', freq: rnd(700, 1300), q: 2, gain: 0.3, when: i * 0.22 });
+  }
+  drink() {
+    if (!this.ctx || this._play('gulp', { gain: 0.9 })) return;
+    for (let i = 0; i < 3; i++) this._burst({ dur: 0.16, type: 'bandpass', freq: rnd(350, 600), q: 4, gain: 0.5, when: i * 0.35 });
+  }
+  strike() { if (this.ctx) for (let i = 0; i < 3; i++) this._burst({ dur: 0.05, type: 'highpass', freq: 3000, gain: 0.3, when: i * 0.5, attack: 0.001 }); }
+  wings(pos) {
+    if (!this.ctx || this._play('wings', { pos, gain: 3, life: 3 })) return;
+    const p = this._at(pos, 3);
+    for (let i = 0; i < 9; i++) this._burst({ dest: p, dur: 0.05, type: 'bandpass', freq: rnd(900, 1600), q: 1, gain: 1.4, when: i * 0.075 });
+  }
+  thunder(far) {
+    if (!this.ctx) return;
+    const gain = 1.5 - far * 0.9;
+    if (this._play(['thunder1', 'thunder2'], { gain, rate: rnd(0.85, 1.05), lowpass: 6000 - far * 5000 })) return;
+    this._burst({ dur: 3.5 + far, freq: 180 - far * 80, gain: gain * 1.6, attack: 0.03 });
+    this._burst({ dur: 0.4, freq: 900, gain: gain * (1 - far), attack: 0.002 });
+  }
 
   // ---------- sonidos de la cabeza ----------
   snap(pos) {
-    if (!this.ctx) return;
+    if (!this.ctx || this._play(['twig1', 'twig2'], { pos, gain: 4, rate: rnd(0.85, 1.1), life: 3 })) return;
     const p = this._at(pos, 3);
     this._burst({ dest: p, dur: 0.05, type: 'highpass', freq: 1800, gain: 1.6, attack: 0.001 });
     this._burst({ dest: p, dur: 0.16, type: 'bandpass', freq: 900, gain: 0.9, when: 0.03 });
@@ -202,6 +287,7 @@ export class GameAudio {
   }
 
   // ---------- por frame ----------
+  // s: { pos, fwd, day, sanity, fire, water, rain, wind, roofed, exert }
   update(dt, s) {
     const c = this.ctx;
     if (!c) return;
@@ -213,13 +299,16 @@ export class GameAudio {
     } else {
       l.setPosition(pos.x, pos.y, pos.z); l.setOrientation(fwd.x, fwd.y, fwd.z, 0, 1, 0);
     }
+    for (const lp of this.loops) lp.loop.tick(now);
 
     const quiet = now < this.silenceUntil;
-    const night = 1 - s.day;
+    const night = 1 - s.day, dryNight = night * (1 - Math.min(1, s.rain * 2));
     const gust = 0.6 + 0.4 * Math.sin(now * 0.13) * Math.sin(now * 0.31 + 1);
-    this.windGain.gain.setTargetAtTime(quiet ? 0.015 : (0.14 + night * 0.06) * gust, now, quiet ? 0.15 : 1.5);
-    this.windFilter.frequency.setTargetAtTime(240 + gust * 260, now, 1);
-    this.insectGain.gain.setTargetAtTime(quiet ? 0 : night * 0.07, now, quiet ? 0.08 : 2);
+    this.windGain.gain.setTargetAtTime(quiet ? 0.015 : (0.12 + night * 0.05 + s.wind * 0.3) * gust, now, quiet ? 0.15 : 1.5);
+    this.windFilter.frequency.setTargetAtTime(240 + gust * 260 + s.wind * 300, now, 1);
+    this.insectGain.gain.setTargetAtTime(quiet ? 0 : dryNight * 0.07, now, quiet ? 0.08 : 2);
+    this.rainGain.gain.setTargetAtTime(s.rain * 0.55, now, 1.5);
+    this.rainFilter.frequency.setTargetAtTime(s.roofed ? 1400 : 9000, now, 0.4);
 
     const mad = Math.max(0, 1 - s.sanity / 50);
     this.droneGain.gain.setTargetAtTime(mad * 0.5, now, 2);
@@ -229,7 +318,14 @@ export class GameAudio {
       if (this.heartT <= 0) { this._heart(0.25 + mad * 0.6); this.heartT = 1.25 - mad * 0.6; }
     }
 
-    if (s.day > 0.6 && !quiet) {
+    // Jadeo al quedarse sin aliento
+    if (this.buf.pant) { if (s.exert > 0.05) this.pantLoop.tick(now); this.pantGain.gain.setTargetAtTime(s.exert * 0.8, now, 0.4); }
+    else if (s.exert > 0.3 && (this.pantT -= dt) <= 0) {
+      this.pantT = 0.75 - s.exert * 0.25;
+      this._burst({ dur: 0.3, type: 'bandpass', freq: 900, q: 0.8, gain: 0.12 * s.exert, attack: 0.08 });
+    }
+
+    if (s.day > 0.6 && !quiet && s.rain < 0.3) {
       this.birdT -= dt;
       if (this.birdT <= 0) {
         const a = Math.random() * 6.28, r = rnd(12, 30);
@@ -237,11 +333,20 @@ export class GameAudio {
         this.birdT = rnd(2.5, 9);
       }
     }
+    if (night > 0.7 && !quiet && s.rain < 0.3 && (this.owlT -= dt) <= 0) {
+      this.owlT = rnd(40, 110);
+      const a = Math.random() * 6.28;
+      this._play('owl', { pos: { x: pos.x + Math.cos(a) * 25, y: pos.y + 8, z: pos.z + Math.sin(a) * 25 }, gain: 6, life: 5 });
+    }
 
+    if (s.water) {
+      this._place(this.waterPan, s.water.x, s.water.y, s.water.z);
+      this.waterGain.gain.setTargetAtTime(s.water.stream ? 0.4 : 0.2, now, 1);
+    }
     if (s.fire) {
       this._place(this.firePan, s.fire.x, s.fire.y + 0.3, s.fire.z);
       this.fireGain.gain.setTargetAtTime(0.35 * s.fire.k, now, 0.3);
-      if (Math.random() < dt * 7 * s.fire.k) {
+      if (!this.buf.fire && Math.random() < dt * 7 * s.fire.k) {
         this._burst({ dest: this.firePan, dur: rnd(0.015, 0.04), type: 'highpass', freq: rnd(1500, 4000), gain: rnd(0.3, 1), attack: 0.001 });
       }
     } else this.fireGain.gain.setTargetAtTime(0, now, 0.2);

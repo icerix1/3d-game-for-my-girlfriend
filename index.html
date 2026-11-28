@@ -19,11 +19,27 @@
     <div class="bar" data-k="energy"><span>Energía</span><b><i></i></b></div>
     <div class="bar" data-k="warmth"><span>Calor</span><b><i></i></b></div>
     <div class="bar" data-k="sanity"><span>Cordura</span><b><i></i></b></div>
+    <div class="bar" data-k="stamina"><span>Aliento</span><b><i></i></b></div>
+    <div id="status"></div>
     <div id="inv"></div>
   </div>
   <div id="cross" hidden></div>
   <div id="msgs"></div>
+  <div id="progress" hidden><span></span><b><i></i></b></div>
+  <div id="quick" hidden>
+    <button data-a="light" title="Linterna (F)">🔦</button>
+    <button data-a="body" id="q-body" title="Revisar el cuerpo (B)">🩹</button>
+    <button data-a="run" id="q-run" class="mob-only" title="Correr">🏃</button>
+  </div>
   <div id="actions" hidden></div>
+  <div id="body" hidden>
+    <div class="panel">
+      <h2>Tu cuerpo</h2>
+      <div id="limbs"></div>
+      <p id="body-info"></p>
+      <button id="body-close">Cerrar</button>
+    </div>
+  </div>
   <div id="fade"></div>
 
   <div id="overlay">
@@ -31,10 +47,11 @@
       <h1>Nadie más</h1>
       <p id="ov-text">Te despertás solo en el bosque. Falta poco para que anochezca.</p>
       <ul id="ov-help">
-        <li>Juntá <b>palos</b> y hacé una <b>fogata</b> antes de la noche.</li>
-        <li>Comé <b>bayas</b>, tomá agua en la <b>laguna</b> (se escucha de lejos).</li>
+        <li>Juntá <b>palos</b> y <b>pasto seco</b> (yesca) y hacé una <b>fogata</b> antes de la noche.</li>
+        <li>Comé <b>bayas</b> y <b>hongos</b>, pero mirá bien cuáles. Hervir el agua evita enfermarte.</li>
+        <li>Revisate el <b>cuerpo</b> (🩹): cortes, sanguijuelas e infecciones se tratan con hojas y hierbas.</li>
         <li>En la oscuridad baja la <b>cordura</b>. No hay nadie más en el bosque.</li>
-        <li class="pc">WASD moverse · Mouse mirar · Shift correr · E usar · Q fogata · R dormir · F linterna</li>
+        <li class="pc">WASD moverse · Shift correr · E usar · F linterna · B cuerpo · Q fogata · T refugio · R dormir</li>
         <li class="mob">Mitad izquierda: moverse · Mitad derecha: mirar · Botones: acciones</li>
       </ul>
       <p class="hint">🎧 Jugalo con auriculares.</p>

@@ -1,0 +1,143 @@
+Sound effects in this directory are derived (trimmed, mono, normalized, MP3) from
+recordings published on freesound.org under Creative Commons 0 (CC0 1.0, public domain).
+
+rain.mp3
+  freesound id: 678435
+  title: Soft Rain in Forest Raindrops fall on leaves
+  author: Borgory
+  url: https://freesound.org/people/Borgory/sounds/678435/
+  license: CC0
+
+wind.mp3
+  freesound id: 715696
+  title: 130914 Wind in pine trees, slow light, forest, pink noise Sarah's cottage ON
+  author: TRP
+  url: https://freesound.org/people/TRP/sounds/715696/
+  license: CC0
+
+fire.mp3
+  freesound id: 637523
+  title: fire small campfire crackling short +air tone.flac
+  author: kyles
+  url: https://freesound.org/people/kyles/sounds/637523/
+  license: CC0
+
+night.mp3
+  freesound id: 751470
+  title: Crickets chirping at Night 003
+  author: Borgory
+  url: https://freesound.org/people/Borgory/sounds/751470/
+  license: CC0
+
+stream.mp3
+  freesound id: 197023
+  title: small stream forest
+  author: Yuval
+  url: https://freesound.org/people/Yuval/sounds/197023/
+  license: CC0
+
+thunder1.mp3
+  freesound id: 534023
+  title: Thunderclap
+  author: Fission9
+  url: https://freesound.org/people/Fission9/sounds/534023/
+  license: CC0
+
+thunder2.mp3
+  freesound id: 338090
+  title: Thunder Clap 2
+  author: jzielke011
+  url: https://freesound.org/people/jzielke011/sounds/338090/
+  license: CC0
+
+step1.mp3
+  freesound id: 218305
+  title: 01-20 Footsteps, sneakers on dry leaves.wav
+  author: SpliceSound
+  url: https://freesound.org/people/SpliceSound/sounds/218305/
+  license: CC0
+
+step2.mp3
+  freesound id: 218305
+  title: 01-20 Footsteps, sneakers on dry leaves.wav
+  author: SpliceSound
+  url: https://freesound.org/people/SpliceSound/sounds/218305/
+  license: CC0
+
+step3.mp3
+  freesound id: 218305
+  title: 01-20 Footsteps, sneakers on dry leaves.wav
+  author: SpliceSound
+  url: https://freesound.org/people/SpliceSound/sounds/218305/
+  license: CC0
+
+step4.mp3
+  freesound id: 218305
+  title: 01-20 Footsteps, sneakers on dry leaves.wav
+  author: SpliceSound
+  url: https://freesound.org/people/SpliceSound/sounds/218305/
+  license: CC0
+
+splash1.mp3
+  freesound id: 265582
+  title: Footsteps Water 01
+  author: aglinder
+  url: https://freesound.org/people/aglinder/sounds/265582/
+  license: CC0
+
+splash2.mp3
+  freesound id: 265582
+  title: Footsteps Water 01
+  author: aglinder
+  url: https://freesound.org/people/aglinder/sounds/265582/
+  license: CC0
+
+twig1.mp3
+  freesound id: 251464
+  title: twig snap classic.wav
+  author: martian
+  url: https://freesound.org/people/martian/sounds/251464/
+  license: CC0
+
+twig2.mp3
+  freesound id: 322416
+  title: Twig Snap 05.wav
+  author: Glitchedtones
+  url: https://freesound.org/people/Glitchedtones/sounds/322416/
+  license: CC0
+
+wings.mp3
+  freesound id: 689998
+  title: Pigeon, Flies Away, Flapping Wings
+  author: Kinoton
+  url: https://freesound.org/people/Kinoton/sounds/689998/
+  license: CC0
+
+owl.mp3
+  freesound id: 558396
+  title: owl_hooting_000102_0145S3 002-070 000-002 068-074.wav
+  author: Gerent
+  url: https://freesound.org/people/Gerent/sounds/558396/
+  license: CC0
+
+pant.mp3
+  freesound id: 422987
+  title: SFXPantingAfterRun.wav
+  author: WakuWakuWakuWaku
+  url: https://freesound.org/people/WakuWakuWakuWaku/sounds/422987/
+  license: CC0
+
+gulp.mp3
+  freesound id: 328010
+  title: Gulping Water.
+  author: Koolwhip
+  url: https://freesound.org/people/Koolwhip/sounds/328010/
+  license: CC0
+
+crunch.mp3
+  freesound id: 275015
+  title: Bite (Apple)
+  author: wadaltmon
+  url: https://freesound.org/people/wadaltmon/sounds/275015/
+  license: CC0
+

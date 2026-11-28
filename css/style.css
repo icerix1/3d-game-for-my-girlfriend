@@ -57,3 +57,22 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color:
 .mob { display: none; }
 @media (pointer: coarse) { .pc { display: none; } .mob { display: list-item; } #actions kbd { display: none; } }
 .panel select { font: inherit; color: #e4e8e2; background: #101513; border: 1px solid rgba(255,255,255,.3); border-radius: 4px; padding: 4px 8px; margin-left: 6px; }
+
+#status { margin-top: 5px; font-size: 11px; color: #ff9d8c; min-height: 13px; max-width: 220px; }
+#inv { max-width: 230px; line-height: 1.35; opacity: .9; }
+#progress { position: fixed; left: 50%; bottom: 22%; transform: translateX(-50%); text-align: center; font-size: 13px; pointer-events: none; text-shadow: 0 1px 2px #000; }
+#progress b { display: block; width: 180px; height: 6px; margin-top: 6px; background: rgba(0,0,0,.6); border: 1px solid rgba(255,255,255,.25); border-radius: 3px; overflow: hidden; }
+#progress i { display: block; height: 100%; width: 0; background: #d8dcd6; }
+#quick { position: fixed; right: max(12px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top)); display: flex; gap: 8px; }
+#quick button { font-size: 20px; width: 46px; height: 46px; background: rgba(10,14,12,.6); border: 1px solid rgba(255,255,255,.25); border-radius: 50%; touch-action: manipulation; padding: 0; }
+#quick button.on { background: rgba(120,140,110,.75); }
+#quick button.alert { border-color: #ff6a55; box-shadow: 0 0 10px rgba(255,90,70,.7); }
+.mob-only { display: none; }
+@media (pointer: coarse) { .mob-only { display: block; } }
+#body { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(2,4,5,.72); }
+#body h2 { font-weight: 300; letter-spacing: .2em; text-transform: uppercase; font-size: 18px; margin: 0 0 10px; }
+#limbs { display: flex; gap: 10px; justify-content: center; }
+.limb { width: 76px; text-align: center; font-size: 11px; opacity: .95; }
+.limb svg { width: 100%; display: block; margin-bottom: 4px; }
+.wound { cursor: pointer; }
+#body-info { font-size: 13px; opacity: .85; min-height: 20px; }

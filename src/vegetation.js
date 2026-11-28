@@ -1,22 +1,34 @@
 import * as THREE from 'three';
 import { ATLAS } from './textures.js';
 
-// Uniformes compartidos por los materiales con viento.
-export const U = { time: { value: 0 }, player: { value: new THREE.Vector3() } };
+// Uniformes compartidos por los materiales de vegetación.
+export const U = {
+  time: { value: 0 }, player: { value: new THREE.Vector3() }, wind: { value: 1 },
+  sunV: { value: new THREE.Vector3(0, 1, 0) }, sunC: { value: new THREE.Color(0, 0, 0) },
+};
 
-// Agrega balanceo por viento (y desvanecido por distancia para el pasto) a un material estándar.
-export function patchWind(mat, kind, fadeR = 0) {
+// Ajusta un material estándar para follaje hecho con tarjetas:
+// - se ilumina igual de los dos lados y deja pasar algo de luz a contraluz
+// - wind: 'tree' o 'grass' agrega balanceo; el pasto además se aparta del jugador y se desvanece a `fadeR`.
+export function foliage(mat, wind = null, fadeR = 0) {
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = U.time; sh.uniforms.uPlayer = U.player;
-    const body = kind === 'none' ? '' : kind === 'tree'
-      ? 'transformed.x += sin(uTime * 0.9 + ip.x + position.y * 0.35) * 0.011 * position.y;\n transformed.z += cos(uTime * 0.7 + ip.z) * 0.008 * position.y;'
-      : `transformed.x += sin(uTime * 1.8 + ip.x * 0.8 + ip.z * 1.1) * 0.09 * position.y;
-         transformed *= 1.0 - smoothstep(${(fadeR * 0.7).toFixed(1)}, ${fadeR.toFixed(1)}, distance(ip.xz, uPlayer.xz));`;
-    // Las tarjetas se iluminan igual de los dos lados (si no, el dorso queda negro).
-    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>',
-      '#include <normal_fragment_begin>\n#ifdef DOUBLE_SIDED\n normal *= faceDirection;\n#endif');
-    if (kind === 'none') return;
-    sh.vertexShader = 'uniform float uTime;\nuniform vec3 uPlayer;\n' + sh.vertexShader.replace(
+    sh.uniforms.uTime = U.time; sh.uniforms.uPlayer = U.player; sh.uniforms.uWind = U.wind;
+    sh.uniforms.uSunV = U.sunV; sh.uniforms.uSunC = U.sunC;
+    sh.fragmentShader = 'uniform vec3 uSunV;\nuniform vec3 uSunC;\n' + sh.fragmentShader
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n#ifdef DOUBLE_SIDED\n normal *= faceDirection;\n#endif')
+      .replace('#include <aomap_fragment>', `float back = pow(max(dot(normalize(-vViewPosition), uSunV), 0.0), 3.0);
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * uSunC * back * 0.55;
+        #include <aomap_fragment>`);
+    if (!wind) return;
+    const body = wind === 'tree'
+      ? `transformed.x += sin(uTime * 0.9 + ip.x + position.y * 0.35) * 0.011 * position.y * uWind;
+         transformed.z += cos(uTime * 0.7 + ip.z) * 0.008 * position.y * uWind;`
+      : `vec2 away = ip.xz - uPlayer.xz; float ad = length(away);
+         vec3 pushW = vec3(away.x, 0.0, away.y) / max(ad, 0.05) * (1.0 - smoothstep(0.3, 1.3, ad)) * 0.5;
+         pushW.x += sin(uTime * 1.8 + ip.x * 0.8 + ip.z * 1.1) * 0.07 * uWind;
+         transformed += (pushW * mat3(instanceMatrix)) / dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz) * position.y * 1.6;
+         transformed *= 1.0 - smoothstep(${(fadeR * 0.7).toFixed(1)}, ${fadeR.toFixed(1)}, ad);`;
+    sh.vertexShader = 'uniform float uTime;\nuniform float uWind;\nuniform vec3 uPlayer;\n' + sh.vertexShader.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
        #ifdef USE_INSTANCING
@@ -25,9 +37,12 @@ export function patchWind(mat, kind, fadeR = 0) {
        #endif`
     );
   };
-  mat.customProgramCacheKey = () => kind + fadeR;
+  mat.customProgramCacheKey = () => 'fol' + wind + fadeR;
   return mat;
 }
+
+export const leafMaterial = (tex, color, wind, fadeR) =>
+  foliage(new THREE.MeshLambertMaterial({ map: tex.atlas, color, alphaTest: 0.4, side: THREE.DoubleSide }), wind, fadeR);
 
 // Acumula geometría suelta en un solo BufferGeometry.
 export class Builder {
@@ -36,7 +51,9 @@ export class Builder {
     const g = geo.clone();
     if (matrix) g.applyMatrix4(matrix);
     const base = this.p.length / 3;
-    this.p.push(...g.attributes.position.array); this.n.push(...g.attributes.normal.array); this.u.push(...g.attributes.uv.array);
+    const P = g.attributes.position.array, N = g.attributes.normal.array, T = g.attributes.uv.array;
+    for (let k = 0; k < P.length; k++) { this.p.push(P[k]); this.n.push(N[k]); }
+    for (let k = 0; k < T.length; k++) this.u.push(T[k]);
     if (g.index) for (const k of g.index.array) this.i.push(base + k);
     else for (let k = 0; k < g.attributes.position.count; k++) this.i.push(base + k);
     return this;
@@ -80,13 +97,17 @@ export class Builder {
   }
 }
 
-// ---------- Árboles ----------
-function makeTree(R, Q, dead) {
-  const h = dead ? 6 + R() * 4 : 10 + R() * 6;
-  const seed = R() * 10, rBase = 0.2 + h * 0.014;
-  const bend = (t) => new THREE.Vector3(Math.sin(t * 2.1 + seed) * 0.3 * t, t * h, Math.cos(t * 1.7 + seed) * 0.25 * t);
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const UP = V(0, 1, 0);
 
-  const trunk = new THREE.CylinderGeometry(dead ? 0.06 : 0.04, rBase, h, 7, 6, true).translate(0, h / 2, 0);
+// ---------- Árboles ----------
+// kind: 'pine' | 'broad' | 'dead'
+function makeTree(R, Q, kind) {
+  const h = kind === 'dead' ? 6 + R() * 4 : kind === 'broad' ? 8 + R() * 4 : 10 + R() * 6;
+  const seed = R() * 10, rBase = (kind === 'broad' ? 0.28 : 0.2) + h * 0.014;
+  const bend = (t) => V(Math.sin(t * 2.1 + seed) * 0.3 * t, t * h, Math.cos(t * 1.7 + seed) * 0.25 * t);
+
+  const trunk = new THREE.CylinderGeometry(kind === 'pine' ? 0.04 : 0.09, rBase, h, Q.treeRows > 2 ? 8 : 6, 6, true).translate(0, h / 2, 0);
   const tp = trunk.attributes.position, tu = trunk.attributes.uv;
   for (let i = 0; i < tp.count; i++) {
     const t = tp.getY(i) / h, b = bend(t);
@@ -97,16 +118,28 @@ function makeTree(R, Q, dead) {
   }
   trunk.computeVertexNormals();
   const tb = new Builder().add(trunk);
-
   const fb = new Builder();
-  if (dead) {
-    // Ramas peladas
-    for (let i = 0; i < 6; i++) {
-      const t = 0.4 + R() * 0.55, L = 0.8 + R() * 1.6, a = R() * 6.28;
-      const br = new THREE.CylinderGeometry(0.015, 0.05, L, 4, 1, true).translate(0, L / 2, 0);
-      const m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, a, 0.9 + R() * 0.5, 'YXZ'));
-      m.setPosition(bend(t));
-      tb.add(br, m);
+  const limb = (t, L, a, tilt, r) => {
+    const br = new THREE.CylinderGeometry(r * 0.3, r, L, 5, 1, true).translate(0, L / 2, 0);
+    const m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, a, tilt, 'YXZ'));
+    const p = bend(t); m.setPosition(p);
+    tb.add(br, m);
+    // extremo de la rama, para colgarle hojas
+    return V(0, L, 0).applyMatrix4(m);
+  };
+
+  if (kind === 'dead') {
+    for (let i = 0; i < 6; i++) limb(0.4 + R() * 0.55, 0.8 + R() * 1.6, R() * 6.28, 0.9 + R() * 0.5, 0.05);
+  } else if (kind === 'broad') {
+    const tips = [bend(1)];
+    for (let i = 0; i < 5; i++) tips.push(limb(0.5 + R() * 0.4, 2 + R() * 1.6, i * 1.3 + R(), 0.6 + R() * 0.5, 0.11));
+    const per = Math.max(3, Math.round(Q.treeLevels / 2.4));
+    for (const tip of tips) {
+      for (let c = 0; c < per; c++) {
+        fb.strip(V(tip.x, tip.y - 0.2 + R() * 0.5, tip.z), R() * 6.28, 2 + R() * 1.3, 1.9, 0.25 + R() * 0.35, 0.18, ATLAS.branch, (R() - 0.5) * 0.7, Q.treeRows);
+      }
+      const n = V(R() - 0.5, 0.8, R() - 0.5).normalize(), ax = V(1.5, 0, 0), ay = V(0, 0, 1.5);
+      fb.quad(V(tip.x, tip.y + 0.5, tip.z), ax, ay, ATLAS.leaves, n);
     }
   } else {
     const levels = Q.treeLevels, cards = Q.treeCards, start = 0.2 + R() * 0.12;
@@ -118,22 +151,20 @@ function makeTree(R, Q, dead) {
         fb.strip(bend(tt), a, L * (0.8 + R() * 0.4), L * 0.95, 0.3 + R() * 0.3, 0.1, ATLAS.pine, (R() - 0.5) * 0.5, Q.treeRows);
       }
     }
-    // Punta
     const top = bend(1);
-    for (const a of [0, Math.PI / 2]) {
-      fb.quad(new THREE.Vector3(top.x, top.y - 0.4, top.z), new THREE.Vector3(0, 1.3, 0), new THREE.Vector3(Math.cos(a) * 0.8, 0, Math.sin(a) * 0.8),
-        ATLAS.pine, new THREE.Vector3(0, 1, 0));
-    }
+    for (const a of [0, Math.PI / 2]) fb.quad(V(top.x, top.y - 0.4, top.z), V(0, 1.3, 0), V(Math.cos(a) * 0.8, 0, Math.sin(a) * 0.8), ATLAS.pine, UP);
   }
-  return { trunk: tb.build(), foliage: dead ? null : fb.build(), radius: rBase + 0.2 };
+  return { trunk: tb.build(), foliage: kind === 'dead' ? null : fb.build(), radius: rBase + 0.2 };
 }
+
+export const TREE_KINDS = ['pine', 'pine', 'pine', 'dead', 'broad', 'broad'];
 
 export function createForest(scene, tex, Q, placements, R) {
   const barkMat = new THREE.MeshLambertMaterial({ map: tex.bark.map, normalMap: tex.bark.normalMap });
-  const leafMat = patchWind(new THREE.MeshLambertMaterial({ map: tex.atlas, color: 0xa8b8a0, alphaTest: 0.4, side: THREE.DoubleSide }), 'tree');
-  const depthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: tex.atlas, alphaTest: 0.45 });
-  const distMat = new THREE.MeshDistanceMaterial({ map: tex.atlas, alphaTest: 0.45 });
-  const variants = [makeTree(R, Q), makeTree(R, Q), makeTree(R, Q), makeTree(R, Q, true)];
+  const leafMat = leafMaterial(tex, 0xa8b8a0, 'tree');
+  const depthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: tex.atlas, alphaTest: 0.4 });
+  const distMat = new THREE.MeshDistanceMaterial({ map: tex.atlas, alphaTest: 0.4 });
+  const variants = TREE_KINDS.map((k) => makeTree(R, Q, k));
 
   const N = 6, size = 400 / N, chunks = [];
   const buckets = new Map();
@@ -143,22 +174,23 @@ export function createForest(scene, tex, Q, placements, R) {
     if (!buckets.has(key)) buckets.set(key, { cx, cz, v: p.v, list: [] });
     buckets.get(key).list.push(p);
   }
-  const dummy = new THREE.Object3D();
+  const dummy = new THREE.Object3D(), tint = new THREE.Color();
   for (const b of buckets.values()) {
     const v = variants[b.v], meshes = [];
-    const make = (geo, mat) => {
+    const make = (geo, mat, colored) => {
       const m = new THREE.InstancedMesh(geo, mat, b.list.length);
       b.list.forEach((p, i) => {
         dummy.position.set(p.x, p.y, p.z); dummy.rotation.set(0, p.rot, 0); dummy.scale.setScalar(p.s); dummy.updateMatrix();
         m.setMatrixAt(i, dummy.matrix);
+        if (colored) m.setColorAt(i, tint.setRGB(0.75 + p.c * 0.4, 0.82 + p.c * 0.25, 0.65 + p.c * 0.35));
       });
       m.computeBoundingSphere();
       m.castShadow = Q.shadow > 0; m.receiveShadow = Q.shadow > 0;
       scene.add(m); meshes.push(m);
       return m;
     };
-    make(v.trunk, barkMat);
-    if (v.foliage) { const f = make(v.foliage, leafMat); f.customDepthMaterial = depthMat; f.customDistanceMaterial = distMat; f.receiveShadow = false; }
+    make(v.trunk, barkMat, false);
+    if (v.foliage) { const f = make(v.foliage, leafMat, true); f.customDepthMaterial = depthMat; f.customDistanceMaterial = distMat; f.receiveShadow = false; }
     chunks.push({ x: (b.cx + 0.5) * size - 200, z: (b.cz + 0.5) * size - 200, meshes });
   }
   const halfDiag = size * 0.71 + 6;
@@ -174,10 +206,10 @@ export function createForest(scene, tex, Q, placements, R) {
   };
 }
 
-// ---------- Pasto y helechos: un parche que sigue al jugador ----------
+// ---------- Sotobosque: parches que siguen al jugador ----------
 export class Scatter {
-  constructor(scene, geo, mat, count, radius, place, seed) {
-    this.R = radius; this.n = count; this.place = place;
+  constructor(scene, geo, mat, count, radius, place, seed, smin = 0.6, smax = 1.4) {
+    this.R = radius; this.n = count; this.place = place; this.smin = smin; this.sr = smax - smin;
     this.mesh = new THREE.InstancedMesh(geo, mat, count);
     this.mesh.frustumCulled = false;
     this.mesh.receiveShadow = true;
@@ -202,7 +234,7 @@ export class Scatter {
       const y = this.place(x, z, h);
       d.position.set(x, y === null ? -50 : y, z);
       d.rotation.set(0, h * 6.28, 0);
-      d.scale.setScalar(y === null ? 0.0001 : 0.6 + h * 0.8);
+      d.scale.setScalar(y === null ? 0.0001 : this.smin + h * this.sr);
       d.updateMatrix();
       this.mesh.setMatrixAt(i, d.matrix);
       dirty = true;
@@ -211,22 +243,20 @@ export class Scatter {
   }
 }
 
-export function grassGeometry() {
-  const b = new Builder(), up = new THREE.Vector3(0, 1, 0);
-  for (let i = 0; i < 2; i++) {
-    const a = i * 1.57 + 0.4;
-    b.quad(new THREE.Vector3(0, 0.24, 0), new THREE.Vector3(Math.cos(a) * 0.42, 0, Math.sin(a) * 0.42), new THREE.Vector3(0, 0.26, 0), ATLAS.grass, up);
+// Mata de pasto: quads cruzados. `rect` permite usar la celda de pasto seco.
+export function grassGeometry(rect = ATLAS.grass, n = 2) {
+  const b = new Builder();
+  for (let i = 0; i < n; i++) {
+    const a = i * (Math.PI / n) + 0.4;
+    b.quad(V(0, 0.24, 0), V(Math.cos(a) * 0.42, 0, Math.sin(a) * 0.42), V(0, 0.26, 0), rect, UP);
   }
   return b.build();
 }
 
-// Planta baja de hojas anchas (sotobosque).
-export function fernGeometry() {
-  const b = new Builder(), up = new THREE.Vector3(0, 1, 0);
-  for (let i = 0; i < 3; i++) {
-    const a = i * 1.047 + 0.2;
-    b.quad(new THREE.Vector3(0, 0.3, 0), new THREE.Vector3(Math.cos(a) * 0.45, 0, Math.sin(a) * 0.45), new THREE.Vector3(Math.sin(a) * 0.12, 0.34, -Math.cos(a) * 0.12), ATLAS.leaves, up);
-  }
+// Roseta: `n` hojas largas que salen del centro (helechos, plantas de hoja grande).
+export function rosetteGeometry(rect, n, L, W, droop, lift, rows = 3) {
+  const b = new Builder();
+  for (let i = 0; i < n; i++) b.strip(V(0, 0.04, 0), (i / n) * 6.28 + (i % 2) * 0.35, L * (0.85 + (i % 3) * 0.1), W, droop, lift, rect, (i % 2 ? 0.25 : -0.25), rows);
   return b.build();
 }
 
@@ -234,9 +264,9 @@ export function bushGeometry(R) {
   const b = new Builder();
   for (let i = 0; i < 12; i++) {
     const a = R() * 6.28, e = R() * 1.3, r = 0.35 + R() * 0.2;
-    const n = new THREE.Vector3(Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e));
+    const n = V(Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e));
     const c = n.clone().multiplyScalar(r); c.y += 0.25;
-    const ax = new THREE.Vector3(-Math.sin(a), 0, Math.cos(a)).multiplyScalar(0.5);
+    const ax = V(-Math.sin(a), 0, Math.cos(a)).multiplyScalar(0.5);
     const ay = new THREE.Vector3().crossVectors(n, ax).normalize().multiplyScalar(0.5);
     b.quad(c, ax, ay, ATLAS.leaves, n);
   }

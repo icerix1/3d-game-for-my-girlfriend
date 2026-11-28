@@ -21,23 +21,50 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
 
 | | PC | Móvil |
 |---|---|---|
-| Moverse | WASD (Shift corre) | Mitad izquierda de la pantalla |
+| Moverse | WASD (Shift corre) | Mitad izquierda (🏃 para correr) |
 | Mirar | Mouse | Mitad derecha de la pantalla |
 | Usar / agarrar / comer / beber | E | Botón |
+| Segunda acción (leña, llenar lata) / hervir | G / H | Botón |
+| Beber de la lata | V | Botón |
 | Hacer fogata (3 palos) | Q | Botón |
+| Armar refugio | T | Botón |
+| Revisar el cuerpo | B | 🩹 |
 | Dormir (junto al fuego) | R | Botón |
-| Linterna | F | Botón |
+| Linterna | F | 🔦 |
 
 ## Qué hay
 
-- Bosque con niebla, laguna y ciclo día/noche (un día dura 10 minutos).
-- Salud, hambre, sed, energía, calor y cordura.
-- Palos, bayas, agua (a veces cae mal), fogatas que se consumen, dormir.
+**Mundo**
+- Bosque de pinos y árboles de hoja ancha con claros y zonas cerradas, laguna,
+  arroyo, senderos, troncos caídos, tocones y campamentos abandonados.
+- Ciclo de día y noche (un día dura 10 minutos) y clima: despejado, nublado,
+  lluvia y tormenta con relámpagos. Niebla más densa al amanecer.
+- Animales inofensivos: pájaros que salen volando, un ciervo que huye,
+  luciérnagas, y ojos que brillan con la linterna.
+
+**Supervivencia**
+- Salud, hambre, sed, energía, calor, cordura y aliento para correr.
+- Mochila con peso máximo (10 kg): palos, leña, yesca, hojas, hierbas, pilas.
+- Fogata: 3 palos para armarla y yesca (pasto seco) para encenderla; lleva unos
+  segundos y puede fallar, sobre todo bajo la lluvia. Se alimenta con palos o leña.
+- Agua: tomarla cruda puede dar parásitos. Con una lata se junta, se hierve en
+  el fuego y se toma limpia. La lluvia también llena la lata.
+- Comida: bayas rojas y hongos lisos se comen; las bayas oscuras y los hongos
+  con pintas claras intoxican.
+- Cuerpo (B o 🩹): cortes, sanguijuelas e infecciones. Los cortes se vendan con
+  hojas; las infecciones se curan con hierba medicinal (flores blancas).
+- Refugio (6 palos y 6 hojas): protege de la lluvia y permite dormir.
+- Linterna con pilas que se gastan.
+
+**Terror**
 - La cordura baja en la oscuridad. Con cordura baja aparecen pasos que copian
   los tuyos, ramas que se quiebran, golpes, susurros, respiración, silencios
   repentinos, la linterna que falla, la fogata que parece apagada de lejos y
-  pilas de piedras que no estaban.
-- Todo el audio se genera con Web Audio; no hay archivos de sonido.
+  pilas de piedras que no estaban. No existe ninguna criatura.
+
+**Sonido**
+- Grabaciones reales (lluvia, viento, fuego, grillos, arroyo, truenos, pasos,
+  ramas) con paneo 3D. Si alguna no carga, se usa una versión sintetizada.
 
 ## Gráficos y rendimiento
 
@@ -58,19 +85,26 @@ cuando la niebla los tapa.
 ## Para probar rápido
 
 Parámetros en la URL: `?hora=23&cordura=20&palos=6` arranca de noche, con poca
-cordura y con palos; `?q=baja|media|alta` fuerza la calidad. En la consola, `__game.mind.trigger(0, 'whisper')` dispara
+cordura y con palos; `?q=baja|media|alta` fuerza la calidad y
+`?clima=clear|overcast|rain|storm` el clima inicial. En la consola, `__game.mind.trigger(0, 'whisper')` dispara
 un evento (`snap`, `silence`, `follow`, `knock`, `flicker`, `firelie`,
 `whisper`, `cairn`, `breath`).
 
 ## Código
 
-- `src/main.js`: bucle, controles, supervivencia, interfaz, resolución adaptativa.
-- `src/world.js`: terreno, rocas, objetos, luces, ciclo de día y noche, fogatas.
-- `src/vegetation.js`: árboles, pasto y arbustos (instanciados, con viento).
-- `src/fx.js`: cielo, agua, partículas de fuego y postprocesado.
+- `src/main.js`: bucle, controles, acciones, interfaz, resolución adaptativa.
+- `src/terrain.js`: alturas, laguna, arroyo, senderos y claros.
+- `src/world.js`: terreno, rocas, objetos, luces, fogatas, refugios.
+- `src/vegetation.js`: árboles y sotobosque (instanciados, con viento).
+- `src/fx.js`: cielo y nubes, agua, lluvia, luciérnagas, fuego, postprocesado.
+- `src/weather.js`: clima y relámpagos.
+- `src/survival.js`: necesidades, mochila, heridas, enfermedades, panel del cuerpo.
+- `src/hands.js`: brazos en primera persona.
+- `src/fauna.js`: pájaros, ciervo y ojos en la oscuridad.
 - `src/textures.js`: carga de texturas y atlas de vegetación dibujado por código.
 - `src/quality.js`: niveles de calidad.
-- `src/audio.js`: sonido procedural y posicional.
+- `src/audio.js`: sonido grabado y sintetizado, posicional.
 - `src/mind.js`: los eventos de cordura.
 - `vendor/`: Three.js r170 y sus pases de postprocesado (licencia MIT).
-- `assets/`: texturas de Poly Haven (CC0).
+- `assets/`: texturas de Poly Haven y sonidos de Freesound, todos CC0
+  (créditos en `assets/LICENSE.txt` y `assets/snd/CREDITS.txt`).
