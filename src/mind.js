@@ -57,6 +57,15 @@ export class Mind {
         c.position.x += rnd(5, 10) * (Math.random() < 0.5 ? -1 : 1); c.position.z += rnd(5, 10) * (Math.random() < 0.5 ? -1 : 1);
         c.position.y = heightAt(c.position.x, c.position.z);
       }],
+      // En el mapa aparece una marca que no dibujaste.
+      ['mapmark', 45, () => {
+        const ang = Math.random() * 6.28, r = rnd(30, 70);
+        const x = Math.max(-180, Math.min(180, g.player.pos.x + Math.cos(ang) * r)), z = Math.max(-180, Math.min(180, g.player.pos.z + Math.sin(ang) * r));
+        if (g.ghostMarks.length < 5) g.ghostMarks.push([Math.round(x), Math.round(z)]);
+        a.silence(4);
+      }],
+      // Jurarías que tenías un palo más.
+      ['stash', 42, () => { if (g.surv.inv.palo >= 4) g.surv.inv.palo--; else a.snap(this.behind(rnd(6, 10))); }],
       ['breath', 30, () => a.breath(this.behind(1.2, 0.5))],
     ];
     let pool = events.filter((e) => s < e[1] && e[0] !== this.last);

@@ -485,6 +485,7 @@ export function createWorld(scene, tex, Q) {
 
   const shelters = [];
   const leafRoofMat = leafMaterial(tex, 0x7c8a6c);
+
   function buildShelter(x, z, yaw) {
     // Media agua: dos horcones, un travesaño y varas apoyadas, tapadas con hojas grandes.
     const wood = new Builder(), roof = new Builder();
@@ -507,9 +508,50 @@ export function createWorld(scene, tex, Q) {
     g.position.set(x, heightAt(x, z), z); g.rotation.y = yaw;
     scene.add(g);
     const s = { x, z, yaw };
+    s.group = g; s.bed = false; s.wall = false;
     shelters.push(s);
     return s;
   }
+  // Mejoras del refugio: cama de hojas (se descansa mejor) y pared de ramas (corta el viento).
+  function upgradeShelter(s, kind) {
+    if (s[kind]) return;
+    s[kind] = true;
+    const b = new Builder();
+    if (kind === 'bed') {
+      for (let i = 0; i < 9; i++) b.strip(new THREE.Vector3(-0.8 + (i % 3) * 0.75, 0.06 + (i % 2) * 0.02, -0.5 + Math.floor(i / 3) * 0.45), i * 2.1, 0.9, 0.5, 0.02, 0.03, ATLAS.bigleaf, 0, 3);
+      const m = new THREE.Mesh(b.build(), leafRoofMat); m.receiveShadow = shadows; s.group.add(m);
+    } else {
+      for (const side of [-1, 1]) for (let i = 0; i < 6; i++) {
+        const z = 0.85 - i * 0.36, top = 1.5 - i * 0.27;
+        b.add(new THREE.CylinderGeometry(0.022, 0.026, top, 5).translate(side * (1.28 + (i % 2) * 0.04), top / 2, z));
+      }
+      const m = new THREE.Mesh(b.build(), woodMat); m.castShadow = shadows; s.group.add(m);
+    }
+  }
+
+  // Cosas que dejás armadas y trabajan solas: trampa de peces (en el arroyo) y colector de lluvia.
+  const rigs = [];
+  function buildRig(type, x, z, n = 0, t = 0) {
+    const g = new THREE.Group(), b = new Builder();
+    if (type === 'trap') {
+      for (let i = 0; i < 10; i++) { const a = (i / 10) * 6.283; b.add(new THREE.CylinderGeometry(0.012, 0.012, 0.75, 4).rotateZ(Math.PI / 2 + 0.35 * Math.cos(a)).rotateY(0.35 * Math.sin(a)).translate(0, 0.2 + Math.sin(a) * 0.17, Math.cos(a) * 0.17)); }
+      for (const x0 of [-0.3, 0, 0.3]) b.add(new THREE.TorusGeometry(0.2 - Math.abs(x0) * 0.15, 0.012, 4, 10).rotateY(Math.PI / 2).translate(x0, 0.2, 0));
+      g.add(new THREE.Mesh(b.build(), woodMat));
+      g.position.set(x, heightAt(x, z) + Math.max(0.1, waterDepth(x, z) - 0.14), z);   // asoma apenas del agua
+    } else {
+      for (let i = 0; i < 3; i++) { const a = i * 2.094; b.add(new THREE.CylinderGeometry(0.02, 0.024, 0.8, 5).translate(Math.cos(a) * 0.3, 0.4, Math.sin(a) * 0.3)); }
+      g.add(new THREE.Mesh(b.build(), woodMat));
+      const bowl = new THREE.Mesh(rosetteGeometry(ATLAS.bigleaf, 8, 0.5, 0.36, -0.25, 0.05), leafRoofMat);
+      bowl.position.y = 0.62; g.add(bowl);
+      g.position.set(x, heightAt(x, z), z);
+    }
+    g.traverse((o) => { if (o.isMesh) o.castShadow = shadows; });
+    scene.add(g);
+    const r = { type, x, z, n, t, group: g };
+    rigs.push(r);
+    return r;
+  }
+
   const nearShelter = (x, z, r) => shelters.some((s) => Math.hypot(s.x - x, s.z - z) < r);
 
   const cairns = [];
@@ -533,6 +575,8 @@ export function createWorld(scene, tex, Q) {
   const world = {
     items, fires, shelters, cairns, camps, day: 1, fireLight, buildFire, buildShelter, addCairn, env,
     sheltered: (p) => nearShelter(p.x, p.z, 1.7),
+    shelterAt: (p) => shelters.find((s) => Math.hypot(s.x - p.x, s.z - p.z) < 1.7) || null,
+    upgradeShelter, rigs, buildRig,
     // Distancia al asfalto (hasta 30 m).
     roadDist(p) { const h = lineDist(ROAD, p.x, p.z, 30); return h ? h.d : 30; },
     // Objetos en las celdas alrededor de un punto (para no recorrer los 600 del mapa).
@@ -646,6 +690,10 @@ export function createWorld(scene, tex, Q) {
             it.full = true; (it.part || it.mesh).visible = true;
             if (!it.part) { it.mesh.scale.multiplyScalar(2); it.mesh.updateMatrix(); }
           }
+        }
+        for (const r of rigs) {
+          if (r.type === 'trap') { if (r.n < 2 && (r.t += slowT) > 110) { r.t = 0; r.n++; } }   // un pez cada unas 4 horas de juego
+          else if (wx.rain > 0.15 && r.n < 3 && (r.t += slowT * wx.rain) > 22) { r.t = 0; r.n++; }
         }
         for (const c of terrainChunks) c.m.visible = Math.hypot(c.x - p.x, c.z - p.z) < env.fogRange * 1.15 + c.r;
         slowT = 0;

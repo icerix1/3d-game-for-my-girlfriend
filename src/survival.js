@@ -18,6 +18,7 @@ export class Survival {
     this.stats = { health: 100, hunger: 70, thirst: 60, energy: 80, warmth: 60, sanity: 85, stamina: 100 };
     this.inv = { palo: 0, lena: 0, yesca: 0, hoja: 0, hierba: 0, pila: 0, piedra: 0, antorcha: 0, pescado: 0, pescadoC: 0, hongo: 0, hongoC: 0 };
     this.tools = { filo: false, lanza: false };
+    this.chill = 0;             // resfrío por dormir a la intemperie: da fiebre hasta que descansás bien
     this.toxicMush = 0;         // cuántos de los hongos que llevás son de los malos (no se nota a simple vista)
     this.can = null;            // null | 'vacia' | 'sucia' | 'limpia'
     this.wounds = [];           // { part, type: 'cut'|'leech', t, bandaged, infected, x, y }
@@ -77,23 +78,25 @@ export class Survival {
     if (this.overloaded) s.push('Sobrecargado');
     return s;
   }
-  get fever() { return this.parasites > 0 || this.wounds.some((w) => w.infected); }
+  get fever() { return this.parasites > 0 || this.chill > 0 || this.wounds.some((w) => w.infected); }
 
   // Guardado: todo lo que hace falta para retomar la partida.
   save() {
     return { stats: { ...this.stats }, inv: { ...this.inv }, tools: { ...this.tools }, can: this.can, wounds: this.wounds, poison: this.poison, parasites: this.parasites,
-      poisonIn: this.poisonIn || 0, parasiteIn: this.parasiteIn || 0, wet: this.wet, toxicMush: this.toxicMush };
+      poisonIn: this.poisonIn || 0, parasiteIn: this.parasiteIn || 0, wet: this.wet, toxicMush: this.toxicMush, chill: this.chill };
   }
   load(d) {
     Object.assign(this.stats, d.stats); Object.assign(this.inv, d.inv); Object.assign(this.tools, d.tools);
     this.can = d.can; this.wounds = d.wounds || []; this.poison = d.poison; this.parasites = d.parasites;
-    this.poisonIn = d.poisonIn; this.parasiteIn = d.parasiteIn; this.wet = d.wet; this.toxicMush = d.toxicMush || 0; this.dirty = true;
+    this.poisonIn = d.poisonIn; this.parasiteIn = d.parasiteIn; this.wet = d.wet; this.toxicMush = d.toxicMush || 0; this.chill = d.chill || 0; this.dirty = true;
   }
   // Dormir baja la fiebre y limpia el estómago.
-  rest(hours) {
-    const sick = this.parasites > 0 || this.poison > 0;
+  // good = dormiste seco y abrigado; solo así se va el resfrío.
+  rest(hours, good = true) {
+    const sick = this.parasites > 0 || this.poison > 0 || this.chill > 0;
+    if (good) this.chill = Math.max(0, this.chill - hours * 40);
     this.parasites = Math.max(0, this.parasites - hours * 25); this.poison = Math.max(0, this.poison - hours * 30);
-    return sick && this.parasites <= 0 && this.poison <= 0;
+    return sick && this.parasites <= 0 && this.poison <= 0 && this.chill <= 0;
   }
   // Comer un hongo de la mochila: puede tocarte uno de los malos.
   mushroomIsBad() {
@@ -123,7 +126,7 @@ export class Survival {
     s.hunger = clamp(s.hunger - (0.14 + (this.parasites > 0 ? 0.2 : 0)) * dt);
     s.thirst = clamp(s.thirst - (0.2 + (this.fever ? 0.1 : 0)) * dt);
     const load = this.weight() / MAX_W;
-    s.energy = clamp(s.energy - (c.moving ? (c.sprint ? 0.3 : 0.13) : 0.08) * (1 + load * 0.5) * dt);
+    s.energy = clamp(s.energy - (c.moving ? (c.sprint ? 0.3 : 0.13) * (1 + (1 - c.day) * 0.45) : 0.08) * (1 + load * 0.5) * dt);
 
     // Aliento: se gasta corriendo y vuelve al parar.
     if (c.sprint) s.stamina = clamp(s.stamina - (15 + load * 8) * dt);
@@ -138,7 +141,7 @@ export class Survival {
     if (rained && this.can === 'vacia' && (this.rainFill += dt * c.rain) > 30) { this.can = 'limpia'; this.rainFill = 0; this.msg('La lata se llenó con agua de lluvia.'); }
 
     // Temperatura
-    let ambient = lerp(18, 70, c.day) - c.cloud * 8 - this.wet * 28 - (c.wading ? 15 : 0) + (c.sheltered ? 8 : 0);
+    let ambient = lerp(11, 70, c.day) - c.cloud * 8 - this.wet * 28 - (c.wading ? 15 : 0) + (c.sheltered ? (c.walled ? 22 : 8) : 0);
     if (c.byFire) ambient = Math.max(ambient, 95 - this.wet * 12);
     s.warmth = clamp(s.warmth + (ambient - s.warmth) * 0.03 * dt);
 
@@ -171,6 +174,7 @@ export class Survival {
       this.msg('Se te da vuelta el estómago. Eso que comiste no era bueno.');
     }
     if (this.parasiteIn > 0 && (this.parasiteIn -= dt) <= 0) { this.parasites = 110; this.msg('Te retuerce la panza. El agua sin hervir te cayó mal.'); }
+    if (this.chill > 0) { this.chill -= dt * 0.25; lose(0.05, 'la fiebre'); }
     if (this.poison > 0) { this.poison -= dt; lose(0.22, 'una intoxicación'); ds -= 0.1; }
     if (this.parasites > 0) this.parasites -= dt;
 

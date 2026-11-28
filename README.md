@@ -67,6 +67,8 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
 - Hay cuatro campamentos abandonados sobre los recorridos (sendero a la laguna,
   nacimiento del arroyo, sendero sur y sendero largo). En cada mochila hay una
   nota (tecla N). La última dice dónde está la ruta: llegar a ella es salir.
+  El cierre cambia según llegues de día o de noche, con qué cordura y con
+  cuántas notas.
 
 **Manos**
 - Modelo con esqueleto: sostienen la linterna, y muestran lo que agarrás,
@@ -88,11 +90,33 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
 - La partida se guarda sola en el dispositivo cada 15 segundos y al salir.
   El menú ofrece continuarla o empezar de nuevo; morir o escapar la borra.
 
+**La noche y el terreno**
+- La leña alcanza justo: un palo da poco más de medio minuto de fuego. De noche
+  hace más frío y moverse cansa bastante más.
+- Caminar a oscuras se puede, pero tropezás; correr a oscuras lastima.
+- Dormir al descubierto sin que el fuego aguante la noche te resfría (fiebre).
+  Se cura durmiendo seco y abrigado.
+- Barrancos: se bajan despacio; corriendo cuesta abajo rodás y te lastimás.
+  El barro de la orilla frena y correr por el arroyo te puede empapar.
+
+**Cosas que dejás armadas**
+- Refugio mejorable desde la mochila, estando adentro: cama de hojas (mejor
+  descanso) y pared de ramas (menos frío).
+- Trampa de peces (4 palos y un filo, parado en el arroyo): junta hasta 2
+  pescados sola, uno cada unas 4 horas de juego.
+- Colector de lluvia (2 palos y 4 hojas): junta agua limpia cuando llueve.
+
+**Pistas**
+- La primera vez que se da cada situación aparece una pista corta (fogata,
+  yesca, sed, heridas, fiebre, pendientes...). No se repiten.
+
 **Terror**
 - La cordura baja en la oscuridad. Con cordura baja aparecen pasos que copian
   los tuyos, ramas que se quiebran, golpes, susurros, respiración, silencios
   repentinos, la linterna que falla, la fogata que parece apagada de lejos y
-  pilas de piedras que no estaban. No existe ninguna criatura.
+  pilas de piedras que no estaban. También usa lo tuyo: una marca en el mapa
+  que no dibujaste, un palo que falta, una frase de una nota que cambió.
+  No existe ninguna criatura.
 
 **Sonido**
 - Grabaciones reales (lluvia, viento, fuego, grillos, arroyo, truenos, pasos,

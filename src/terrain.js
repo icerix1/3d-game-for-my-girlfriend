@@ -124,8 +124,16 @@ export function pathDist(x, z, max = 4) {
   return best;
 }
 
+// Barrancos: zanjas de paredes empinadas, lejos de senderos, agua y campamentos.
+export const GULLIES = [
+  makeLine(curve(58, 62, 132, 112, 14, 7, 6, 0.4)),
+  makeLine(curve(-152, -38, -108, -112, 14, 6, 5, 1.2)),
+  makeLine(curve(18, 122, 92, 152, 12, 5, 6, 2.1)),
+];
+
 export function heightAt(x, z) {
   let h = baseHeight(x, z);
+  for (const g of GULLIES) { const q = lineDist(g, x, z, 5.5); if (q) h -= 2.7 * (1 - smooth(1.4, 5.2, q.d)); }
   const s = lineDist(STREAM, x, z, 8);
   if (s) {
     const w = streamLevel(s.t), d = s.d;

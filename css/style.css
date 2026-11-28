@@ -175,3 +175,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #stick.run { border-color: var(--rust); border-style: solid; }
 #map { max-width: min(100%, 440px); }
 #notes .note:has(#map:not([hidden])) { width: min(480px, 100%); }
+
+#hint { position: fixed; left: 50%; bottom: max(96px, 13%); transform: translateX(-50%); width: min(430px, 82vw); padding: 9px 14px 10px 16px; pointer-events: none;
+  font-family: var(--note); font-size: 15px; line-height: 1.35; color: var(--bone); background: linear-gradient(100deg, rgba(40, 47, 32, .92), rgba(15, 18, 12, .9));
+  box-shadow: inset 3px 0 0 var(--moss); clip-path: var(--cut); animation: hint 11s forwards; }
+@keyframes hint { 0% { opacity: 0; } 5% { opacity: 1; } 88% { opacity: 1; } 100% { opacity: 0; } }
+@media (pointer: coarse) { #hint { bottom: auto; top: 46%; font-size: 14px; } }
