@@ -124,6 +124,7 @@ function buildArm(s, M) {
       o.material = M.hand; o.frustumCulled = false; o.castShadow = false;
     });
     rig = { fingers, thumb };
+    if (api.onReady) api.onReady();
   });
 
   const q = new THREE.Quaternion();
@@ -137,7 +138,23 @@ function buildArm(s, M) {
     for (const f of rig.fingers) { turn(f.j[0], curl[0], f.splay * spread); turn(f.j[1], curl[1]); turn(f.j[2], curl[2]); }
     turn(rig.thumb[0], tp[1] * 0.45, -s * tp[0] * 0.35); turn(rig.thumb[1], tp[1] * 0.4 + tp[2] * 0.35); turn(rig.thumb[2], tp[2]);
   };
-  return { arm, hand, setPose };
+  // Hueco que forman los dedos al cerrarse (en el espacio de la mano): centro, eje de índice a meñique,
+  // y el radio libre. Sirve para encajar ahí lo que se sostiene.
+  const gripCavity = () => {
+    arm.updateWorldMatrix(true, true);
+    const P = new THREE.Vector3(), cents = [];
+    let radius = 0;
+    for (const f of rig.fingers) {
+      const pts = [f.j[0].b, f.j[1].b, f.j[2].b, f.j[2].b.children[0]].map((b) => hand.worldToLocal(b.getWorldPosition(P).clone()));
+      const c = pts.reduce((a, b) => a.add(b), new THREE.Vector3()).multiplyScalar(0.25);
+      radius += pts.reduce((a, b) => a + b.distanceTo(c), 0) / 4;
+      cents.push(c);
+    }
+    const center = cents.reduce((a, b) => a.add(b.clone()), new THREE.Vector3()).multiplyScalar(0.25);
+    return { center, axis: cents[3].clone().sub(cents[0]).normalize(), radius: radius / 4 - 0.0085 };   // menos medio dedo de grosor
+  };
+  const api = { arm, hand, setPose, gripCavity, onReady: null };
+  return api;
 }
 
 export function createHands(camera, Q) {
@@ -159,20 +176,38 @@ export function createHands(camera, Q) {
   const lens = new THREE.Mesh(new THREE.CircleGeometry(0.023, 14).rotateY(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xfff4d0, fog: false }));
   lens.position.x = 0.1375;
   torch.add(lens);
-  torch.position.set(0, -0.027, -0.098);
   R.hand.add(torch);
 
   // Orientaciones: columnas = hacia dónde apuntan los ejes X, Y, Z de la mano.
   const basis = (x, y, z) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x.normalize(), y.normalize(), z.normalize()));
   const euler = (x, y, z) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z));
   // Puño con la linterna hacia adelante: antebrazo que sube desde abajo a la derecha, palma mirando a la izquierda.
-  const grip = basis(V(0.06, 0.05, -1), V(0.86, 0.5, 0.08), V(0.5, -0.86, -0.02));
+  // Marco ortonormal a partir de hacia dónde apunta el eje X de la mano y, aproximadamente, el antebrazo (Z).
+  const frame = (x, z) => { x.normalize(); z.addScaledVector(x, -z.dot(x)).normalize(); return basis(x, new THREE.Vector3().crossVectors(z, x), z); };
+  const grip = frame(V(-0.3, 0.22, -1), V(0.5, -0.86, -0.02));
   const POSE = {
     hide: { p: V(0.3, -0.75, -0.25), q: euler(0.9, 0, 0), curl: [0.5, 0.6, 0.4], spread: 0.3, thumb: [0.5, 0.2, 0.3] },
-    torch: { p: V(0.2, -0.185, -0.4), q: grip, curl: [1.25, 1.5, 0.85], spread: 0, thumb: [0.15, 0.95, 0.75] },
+    torch: { p: V(0.2, -0.185, -0.4), q: grip, curl: [1.25, 1.5, 0.85], spread: 0, thumb: [0.1, 1.0, 0.55] },
     warm: { p: V(0.17, -0.31, -0.45), q: euler(0.98, 0, -0.22), curl: [0.12, 0.22, 0.16], spread: 1, thumb: [0.75, 0.1, 0.15] },
     fist: { p: V(0.17, -0.31, -0.45), q: euler(0.98, 0, -0.22), curl: [1.25, 1.5, 0.85], spread: 0, thumb: [0.15, 0.95, 0.75] },
     reach: { p: V(0.13, -0.3, -0.52), q: euler(0.2, 0.15, -0.25), curl: [0.45, 0.5, 0.35], spread: 0.7, thumb: [0.7, 0.25, 0.3] },
+  };
+  // Cuando carga la mano derecha: se busca cuánto cerrar los dedos para que el hueco tenga justo el
+  // grosor del mango, y se encaja la linterna en ese hueco, apoyada en la palma.
+  const HANDLE = 0.0165;
+  R.onReady = () => {
+    const base = [1.25, 1.5, 0.85];
+    let best = null;
+    for (let k = 0.55; k <= 1.25; k += 0.025) {
+      const curl = base.map((c) => c * k);
+      R.setPose(curl, 0, POSE.torch.thumb);
+      const cav = R.gripCavity();
+      const err = Math.abs(cav.radius - HANDLE);
+      if (!best || err < best.err) best = { err, curl, cav };
+    }
+    POSE.torch.curl = best.curl; POSE.fist.curl = best.curl;
+    torch.quaternion.setFromUnitVectors(V(1, 0, 0), best.cav.axis);
+    torch.position.copy(best.cav.center).addScaledVector(best.cav.axis, -0.02);
   };
   const mirror = (pose) => ({ ...pose, p: V(-pose.p.x, pose.p.y, pose.p.z), q: new THREE.Quaternion(pose.q.x, -pose.q.y, -pose.q.z, pose.q.w) });
   const LP = { hide: mirror(POSE.hide), warm: mirror(POSE.warm), reach: mirror(POSE.reach), fist: mirror(POSE.fist) };
@@ -202,6 +237,8 @@ export function createHands(camera, Q) {
       for (const [a, c, sign] of [[R, cur.r, 1], [L, cur.l, -1]]) {
         a.arm.position.set(c.p.x * ax + sway + tr(), c.p.y + lift + breathe + tr(), c.p.z);
         a.arm.quaternion.copy(c.q);
+        const view = window.__handView;   // solo para revisar la mano desde otros ángulos
+        if (view && sign === 1) { a.arm.position.fromArray(view.p); a.arm.rotation.fromArray(view.e); }
         if (s.tremble > 0) a.arm.rotateX(tr() * 4);
         // la muñeca acompaña un poco el paso
         a.hand.rotation.set(Math.sin(s.bob + sign) * 0.03 * s.moving, 0, 0);
