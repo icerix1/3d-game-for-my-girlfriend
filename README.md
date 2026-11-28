@@ -84,7 +84,8 @@ el modo automático usa Bajos o Medios según el equipo.
 | Distancia de visión | 70 m | 95 m | 140 m |
 
 Además la resolución baja sola cuando no se llega a los fps y vuelve a subir
-cuando sobra. Los árboles están agrupados en bloques que se dejan de dibujar
+cuando sobra. Si con la resolución al mínimo todavía no alcanza, se recorta
+también la cantidad de pasto y plantas. Los árboles están agrupados en bloques que se dejan de dibujar
 cuando la niebla los tapa.
 
 ## Para probar rápido

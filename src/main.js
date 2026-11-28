@@ -63,7 +63,7 @@ addEventListener('resize', resize);
 resize();
 
 // La resolución baja sola si no se llega a los fps, y vuelve a subir si sobra.
-let fpsT = 0, fpsN = 0;
+let fpsT = 0, fpsN = 0, detail = 1;
 function adaptResolution(dt) {
   if (fixedPR) return;
   fpsT += dt; fpsN++;
@@ -74,6 +74,11 @@ function adaptResolution(dt) {
   if (fps < 42) next = Math.max(Q.minPR, pixelRatio * (fps < 28 ? 0.8 : 0.9));
   else if (fps > 57) next = Math.min(max, pixelRatio * 1.07);
   if (Math.abs(next - pixelRatio) > 0.02) { pixelRatio = next; resize(); }
+  // Con la resolución ya al mínimo, se recorta también la cantidad de pasto y plantas.
+  let d = detail;
+  if (fps < 36 && pixelRatio <= Q.minPR + 0.03) d = Math.max(0.3, detail * 0.8);
+  else if (fps > 56 && detail < 1) d = Math.min(1, detail * 1.12);
+  if (d !== detail) { detail = d; world.setDetail(detail); }
 }
 
 // ---------- Mensajes ----------

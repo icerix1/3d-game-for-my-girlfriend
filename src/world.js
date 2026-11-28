@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { WORLD, STREAM, PATHS, mulberry32, vnoise, smooth, lerp, heightAt, waterDepth, lineDist, pathDist, density, forestZone } from './terrain.js';
-import { createForest, Builder, Scatter, grassGeometry, rosetteGeometry, bushGeometry, leafMaterial, U, VARIANTS_OF } from './vegetation.js';
+import { createForest, Builder, Scatter, grassGeometry, carpetGeometry, rosetteGeometry, bushGeometry, leafMaterial, U, VARIANTS_OF } from './vegetation.js';
 import { ATLAS } from './textures.js';
 import { createSky, createWaterMaterial } from './fx.js';
 
@@ -102,7 +102,7 @@ export function createWorld(scene, tex, Q) {
       `vec4 d1 = texture2D(map, vMapUv); vec4 d2 = texture2D(uMap2, vMapUv * 0.61); vec4 d3 = texture2D(uMap3, vMapUv * 0.83);
        float gm = smoothstep(0.38, 0.62, vMix.x + (d1.g - 0.3) * 0.5);
        float lm = smoothstep(0.36, 0.6, vMix.y + (d2.r - 0.35) * 0.5);
-       vec4 gc = mix(d1 * vec4(0.82, 0.78, 0.72, 1.0), d2 * vec4(0.55, 0.66, 0.46, 1.0), gm);
+       vec4 gc = mix(d1 * vec4(0.82, 0.78, 0.72, 1.0), d2 * vec4(0.44, 0.62, 0.3, 1.0), gm);
        diffuseColor *= mix(gc, d3 * vec4(1.15, 1.05, 0.9, 1.0), lm * (1.0 - gm * 0.55));
        diffuseColor.rgb *= 1.0 - 0.4 * uWet;`);
   };
@@ -190,6 +190,7 @@ export function createWorld(scene, tex, Q) {
     return g > 0.5 || h > 0.72 ? y : null;
   };
   const grass = new Scatter(scene, grassGeometry(ATLAS.grass, Q.treeRows > 2 ? 3 : 2), leafMaterial(tex, 0xd2d8b8, 'grass', Q.grassR), Q.grass, Q.grassR, meadow, 11, 0.45, 1.25, true);
+  const carpet = new Scatter(scene, carpetGeometry(), leafMaterial(tex, 0xc4cca8, 'grass', Q.carpetR), Q.carpet, Q.carpetR, meadow, 71, 0.7, 1.5, true);
   const fernR = Q.grassR * 1.5;
   const ferns = new Scatter(scene, rosetteGeometry(ATLAS.fern, 7, 0.42, 0.2, 0.12, 0.22, Q.treeRows), leafMaterial(tex, 0x8f9c80, 'grass', fernR),
     Q.ferns, fernR, cover(0.2, true), 23, 0.7, 1.5);
@@ -199,8 +200,8 @@ export function createWorld(scene, tex, Q) {
   // Arbustos sin fruto entre los troncos: llenan el bosque a la altura de los ojos.
   const shrubR = Q.grassR * 2.6;
   const shrubs = new Scatter(scene, bushGeometry(rng), leafMaterial(tex, 0x74846a, 'shrub', shrubR), Q.shrubs, shrubR,
-    (x, z, h) => (density(x, z) < 0.3 || h < 0.25 ? null : cover(0, false)(x, z, h)), 53, 1.1, 2.6);
-  for (const s of [grass, ferns, leafy]) s.mesh.castShadow = false;
+    (x, z, h) => (density(x, z) < 0.3 || h < 0.25 ? null : cover(0, false)(x, z, h)), 53, 0.9, 1.6);
+  for (const s of [grass, carpet, ferns, leafy]) s.mesh.castShadow = false;
   shrubs.mesh.castShadow = shadows;
 
   // ---------- Objetos con los que se interactúa ----------
@@ -443,6 +444,7 @@ export function createWorld(scene, tex, Q) {
   const world = {
     items, fires, shelters, cairns, camps, day: 1, fireLight, buildFire, buildShelter, addCairn, env,
     sheltered: (p) => nearShelter(p.x, p.z, 1.7),
+    setDetail(f) { for (const s of [grass, carpet, ferns, leafy, shrubs]) s.setDetail(f); },
 
     // Punto de agua más cercano (para el sonido): la laguna o el arroyo.
     nearestWater(p) {
@@ -529,7 +531,7 @@ export function createWorld(scene, tex, Q) {
       U.time.value = t; U.player.value.copy(p); U.wind.value = 0.7 + wx.wind * 2.6;
       wet.value += ((wx.rain > 0.1 ? 1 : 0) - wet.value) * Math.min(1, dt * 0.05);
       forest.cull(p.x, p.z, env.fogRange);
-      grass.update(p.x, p.z); ferns.update(p.x, p.z); leafy.update(p.x, p.z); shrubs.update(p.x, p.z);
+      grass.update(p.x, p.z); carpet.update(p.x, p.z); ferns.update(p.x, p.z); leafy.update(p.x, p.z); shrubs.update(p.x, p.z);
 
       for (const it of items) {
         if (it.alive) it.mesh.visible = Math.abs(it.x - p.x) + Math.abs(it.z - p.z) < env.fogRange;

@@ -156,7 +156,10 @@ function makeTree(R, Q, kind) {
       const nrm = o.clone().add(V(0, spread * 0.6, 0)).normalize();
       const ax = new THREE.Vector3().crossVectors(nrm, V(0.3, 0.2, 1)).normalize().multiplyScalar(size * rr(0.8, 1.2));
       const ay = new THREE.Vector3().crossVectors(nrm, ax).normalize().multiplyScalar(size * rr(0.8, 1.2));
-      fb.quad(V(p.x + o.x, p.y + o.y, p.z + o.z), ax, ay, ATLAS.leaves, nrm);
+      const c = V(p.x + o.x, p.y + o.y, p.z + o.z);
+      fb.quad(c, ax, ay, ATLAS.leaves, nrm);
+      // Un segundo plano cruzado: así el racimo tiene cuerpo desde cualquier ángulo, también desde abajo.
+      if (hi) fb.quad(c, ax, nrm.clone().multiplyScalar(ax.length() * 0.9), ATLAS.leaves, nrm);
     }
   };
   const base = V(0, -0.35, 0);
@@ -177,7 +180,7 @@ function makeTree(R, Q, kind) {
         tb.tube(br.pts, taper(br.pts.length - 1, rad, rad * 0.55), depth ? (hi ? 4 : 3) : 5);
         if (depth < maxDepth) fork(br.end, br.dir, rad * 0.55, len * 0.72, depth + 1);
         else {
-          blob(br.end, hi ? 5 : 3, 1.1 * big, 0.85 * big);
+          blob(br.end, hi ? 5 : 3, (hi ? 0.9 : 1.1) * big, 0.9 * big);
           tuft(br.end, ATLAS.branch, 2, 1.5 * big, 1.25 * big, 0.2, 0.7);
           if (R() < 0.6) blob(br.pts[1], 2, 1.0 * big, 0.6);
         }
@@ -314,6 +317,8 @@ export class Scatter {
     if (tint) for (let i = 0; i < count; i++) this.mesh.setColorAt(i, this.c.setRGB(1, 1, 1));
     scene.add(this.mesh);
   }
+  // Dibuja solo una parte de las matas (para aliviar equipos lentos).
+  setDetail(f) { this.mesh.count = Math.max(1, Math.round(this.n * f)); }
   update(px, pz) {
     const T = this.R * 2, d = this.d;
     let dirty = false;
@@ -341,6 +346,16 @@ export class Scatter {
 }
 
 // Mata de pasto: quads cruzados. `rect` permite usar la celda de pasto seco.
+// Pasto corto y ancho que tapa el suelo entre las matas: usa solo la base de la textura.
+export function carpetGeometry() {
+  const b = new Builder(), [u0, v0, u1, v1] = ATLAS.grass, rect = [u0, v0, u1, v0 + (v1 - v0) * 0.5];
+  for (let i = 0; i < 2; i++) {
+    const a = i * 1.57 + 0.2;
+    b.quad(V(0, 0.1, 0), V(Math.cos(a) * 0.5, 0, Math.sin(a) * 0.5), V(Math.cos(a + 1.5) * 0.1, 0.12, Math.sin(a + 1.5) * 0.1), rect, UP);
+  }
+  return b.build();
+}
+
 export function grassGeometry(rect = ATLAS.grass, n = 3) {
   const b = new Builder();
   for (let i = 0; i < n; i++) {
