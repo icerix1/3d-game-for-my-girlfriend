@@ -189,8 +189,15 @@ export function createWorld(scene, tex, Q) {
     const g = 0.18 + vnoise(x * 0.045 + 3, z * 0.045 + 8) * 0.8 + (1 - density(x, z)) * 0.35;
     return g > 0.5 || h > 0.72 ? y : null;
   };
+  // Bajo los árboles no hay pradera, pero sí manchones de pasto corto.
+  const forestFloor = (x, z, h) => {
+    const y = cover(0, false)(x, z, h);
+    if (y === null) return null;
+    const g = 0.18 + vnoise(x * 0.045 + 3, z * 0.045 + 8) * 0.8 + (1 - density(x, z)) * 0.35;
+    return g > 0.36 || h > 0.5 ? y : null;
+  };
   const grass = new Scatter(scene, grassGeometry(ATLAS.grass, Q.treeRows > 2 ? 3 : 2), leafMaterial(tex, 0xd2d8b8, 'grass', Q.grassR), Q.grass, Q.grassR, meadow, 11, 0.45, 1.25, true);
-  const carpet = new Scatter(scene, carpetGeometry(), leafMaterial(tex, 0xc4cca8, 'grass', Q.carpetR), Q.carpet, Q.carpetR, meadow, 71, 0.7, 1.5, true);
+  const carpet = new Scatter(scene, carpetGeometry(), leafMaterial(tex, 0xc4cca8, 'grass', Q.carpetR), Q.carpet, Q.carpetR, forestFloor, 71, 0.7, 1.5, true);
   const fernR = Q.grassR * 1.5;
   const ferns = new Scatter(scene, rosetteGeometry(ATLAS.fern, 7, 0.42, 0.2, 0.12, 0.22, Q.treeRows), leafMaterial(tex, 0x8f9c80, 'grass', fernR),
     Q.ferns, fernR, cover(0.2, true), 23, 0.7, 1.5);

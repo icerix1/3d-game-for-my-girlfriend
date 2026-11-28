@@ -11,58 +11,72 @@
   <div id="vignette"></div>
   <div id="touch"><div id="stick"><i></i></div></div>
 
+  <!-- Estado: reloj, medidores, condiciones y mochila -->
   <div id="hud" hidden>
-    <div id="clock"></div>
-    <div class="bar" data-k="health"><span>Salud</span><b><i></i></b></div>
-    <div class="bar" data-k="hunger"><span>Hambre</span><b><i></i></b></div>
-    <div class="bar" data-k="thirst"><span>Sed</span><b><i></i></b></div>
-    <div class="bar" data-k="energy"><span>Energía</span><b><i></i></b></div>
-    <div class="bar" data-k="warmth"><span>Calor</span><b><i></i></b></div>
-    <div class="bar" data-k="sanity"><span>Cordura</span><b><i></i></b></div>
-    <div class="bar" data-k="stamina"><span>Aliento</span><b><i></i></b></div>
+    <div id="clock"><svg viewBox="0 0 24 24"><circle id="dial-sky" cx="12" cy="12" r="10"/><circle id="dial-orb" cx="12" cy="4.5" r="2.2"/><path d="M2 12h20"/></svg><b id="clock-time"></b><span id="clock-day"></span></div>
+    <div id="gauges"></div>
     <div id="status"></div>
-    <div id="inv"></div>
+    <div id="pack"><div id="inv"></div><div id="weight"><i></i></div></div>
   </div>
+
   <div id="cross" hidden></div>
   <div id="msgs"></div>
   <div id="progress" hidden><span></span><b><i></i></b></div>
+
+  <!-- Equipo siempre a mano -->
   <div id="quick" hidden>
-    <button data-a="light" title="Linterna (F)">🔦</button>
-    <button data-a="body" id="q-body" title="Revisar el cuerpo (B)">🩹</button>
-    <button data-a="run" id="q-run" class="mob-only" title="Correr">🏃</button>
+    <button data-a="light" id="q-light" aria-label="Linterna">
+      <svg class="ring" viewBox="0 0 48 48"><circle cx="24" cy="24" r="21.5"/><circle id="batt" cx="24" cy="24" r="21.5"/></svg>
+      <svg viewBox="0 0 24 24"><path d="M3.5 9.5 9 8v8l-5.5-1.5zM9 8.8h8.2a1.8 1.8 0 0 1 1.8 1.8v2.8a1.8 1.8 0 0 1-1.8 1.8H9M13 11v2M21.2 12h1.6M20.6 8.2l1.1-1.1M20.6 15.8l1.1 1.1"/></svg>
+      <kbd>F</kbd>
+    </button>
+    <button data-a="body" id="q-body" aria-label="Revisar el cuerpo">
+      <svg class="ring" viewBox="0 0 48 48"><circle cx="24" cy="24" r="21.5"/></svg>
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.3"/><path d="M12 7.6v7.2M6.5 10.2l5.5 1.2 5.5-1.2M12 14.8l-3.6 6M12 14.8l3.6 6"/></svg>
+      <kbd>B</kbd>
+    </button>
+    <button data-a="run" id="q-run" class="mob-only" aria-label="Correr">
+      <svg class="ring" viewBox="0 0 48 48"><circle cx="24" cy="24" r="21.5"/></svg>
+      <svg viewBox="0 0 24 24"><path d="M5 6l6 6-6 6M12.5 6l6 6-6 6"/></svg>
+    </button>
   </div>
+
   <div id="actions" hidden></div>
+
+  <!-- Libreta: revisión del cuerpo -->
   <div id="body" hidden>
-    <div class="panel">
-      <h2>Tu cuerpo</h2>
+    <div class="note">
+      <h2>Estado del cuerpo</h2>
       <div id="limbs"></div>
       <p id="body-info"></p>
-      <button id="body-close">Cerrar</button>
+      <button id="body-close" class="tag">Cerrar</button>
     </div>
   </div>
   <div id="fade"></div>
 
   <div id="overlay">
     <div class="panel">
+      <p class="over">Supervivencia · Bosque</p>
       <h1>Nadie más</h1>
+      <div class="rule"></div>
       <p id="ov-text">Te despertás solo en el bosque. Falta poco para que anochezca.</p>
       <ul id="ov-help">
         <li>Juntá <b>palos</b> y <b>pasto seco</b> (yesca) y hacé una <b>fogata</b> antes de la noche.</li>
         <li>Comé <b>bayas</b> y <b>hongos</b>, pero mirá bien cuáles. Hervir el agua evita enfermarte.</li>
-        <li>Revisate el <b>cuerpo</b> (🩹): cortes, sanguijuelas e infecciones se tratan con hojas y hierbas.</li>
+        <li>Revisate el <b>cuerpo</b>: cortes, sanguijuelas e infecciones se tratan con hojas y hierbas.</li>
         <li>En la oscuridad baja la <b>cordura</b>. No hay nadie más en el bosque.</li>
         <li class="pc">WASD moverse · Shift correr · E usar · F linterna · B cuerpo · Q fogata · T refugio · R dormir</li>
         <li class="mob">Mitad izquierda: moverse · Mitad derecha: mirar · Botones: acciones</li>
       </ul>
-      <p class="hint">🎧 Jugalo con auriculares.</p>
-      <p class="hint"><label>Gráficos:
+      <p class="hint">Se juega mejor con auriculares.</p>
+      <p class="hint"><label>Gráficos
         <select id="quality">
           <option value="auto">Automático</option>
           <option value="baja">Bajos</option>
           <option value="media">Medios</option>
           <option value="alta">Altos</option>
         </select></label></p>
-      <button id="start">Empezar</button>
+      <button id="start" class="tag big">Empezar</button>
     </div>
   </div>
 

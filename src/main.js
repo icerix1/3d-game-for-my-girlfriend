@@ -7,7 +7,7 @@ import { loadTextures } from './textures.js';
 import { createFireFX, createPost, createRain, createFireflies, createFootprints } from './fx.js';
 import { U } from './vegetation.js';
 import { Weather } from './weather.js';
-import { Survival, renderBody, bodySummary } from './survival.js';
+import { Survival, renderBody, bodySummary, ITEMS } from './survival.js';
 import { createHands } from './hands.js';
 import { createFauna } from './fauna.js';
 
@@ -224,13 +224,15 @@ function renderActions() {
   actionSig = sig;
   const box = $('actions');
   box.textContent = '';
-  for (const [id, label, key] of acts) {
+  acts.forEach(([id, label, key], i) => {
     const b = document.createElement('button');
-    b.textContent = label;
-    const k = document.createElement('kbd'); k.textContent = key; b.appendChild(k);
+    b.className = i === 0 && id === 'use' ? 'act main' : 'act';
+    const k = document.createElement('span'); k.className = 'k'; k.textContent = key;
+    const l = document.createElement('span'); l.textContent = label;
+    b.append(k, l);
     b.addEventListener('click', () => doAction(id));
     box.appendChild(b);
-  }
+  });
 }
 for (const b of document.querySelectorAll('#quick button')) b.addEventListener('click', () => doAction(b.dataset.a));
 
@@ -547,20 +549,50 @@ function update(dt) {
   hud(dt);
 }
 
-let hudT = 0, warned = {};
+// Medidores circulares: [estadística, color, dibujo del ícono]
+const GAUGES = [
+  ['health', 'Salud', '#c9584c', '<path d="M22 31s-8-5.200-8-11.200a4.400 4.400 0 0 1 8-2.600 4.400 4.400 0 0 1 8 2.600c0 6-8 11.200-8 11.200z"/>'],
+  ['hunger', 'Hambre', '#c99a4c', '<path d="M22 17c-3.500-2.200-8 .2-8 5.600 0 4.600 3 8.200 5.400 8.200 1.100 0 1.600-.6 2.600-.6s1.500.6 2.600.6c2.400 0 5.400-3.600 5.400-8.200 0-5.400-4.500-7.800-8-5.600zM22 17c0-2.200 1-3.800 3-4.600"/>'],
+  ['thirst', 'Sed', '#5c9cc4', '<path d="M22 12.500s6.500 7.400 6.500 12a6.500 6.500 0 0 1-13 0c0-4.600 6.500-12 6.500-12z"/>'],
+  ['energy', 'Energía', '#b7c060', '<path d="M28.500 24.800A8 8 0 0 1 19.200 14a8 8 0 1 0 9.300 10.800z"/>'],
+  ['warmth', 'Calor', '#d27a3c', '<path d="M22 12c1 4.400 5.600 6 5.600 11a5.600 5.600 0 0 1-11.200 0c0-2.200 1-3.400 2.200-4.600.2 2.200 1 3 1.800 3C19.800 18.600 20 15 22 12z"/>'],
+  ['sanity', 'Cordura', '#9a86c4', '<path d="M11.500 22s3.800-6.200 10.500-6.200S32.500 22 32.500 22s-3.800 6.200-10.500 6.200S11.500 22 11.500 22z"/><circle cx="22" cy="22" r="2.800"/>'],
+  ['stamina', 'Aliento', '#aab4a0', '<path d="M13 18h10.500a3 3 0 1 0-3-3M13 22h15.500a3 3 0 1 1-3 3M13 26h6.500"/>'],
+];
+$('gauges').innerHTML = GAUGES.map(([k, name, c, icon]) =>
+  `<div class="g" data-k="${k}" style="--c:${c}" title="${name}"><svg viewBox="0 0 44 44"><circle class="bg" cx="22" cy="22" r="19"/><circle class="val" cx="22" cy="22" r="19"/><g class="ic">${icon}</g></svg></div>`).join('');
+const gaugeEls = [...document.querySelectorAll('.g')].map((el) => ({ el, k: el.dataset.k, val: el.querySelector('.val') }));
+
+let hudT = 0, warned = {}, invSig = '', statusSig = '';
 function hud(dt) {
   renderActions();
+  $('cross').classList.toggle('hot', !!target);
   if ((hudT -= dt) > 0) return;
   hudT = 0.2;
-  for (const el of document.querySelectorAll('.bar')) {
-    const v = stats[el.dataset.k];
-    el.querySelector('i').style.width = v + '%';
-    el.classList.toggle('low', v < 25);
+  for (const g of gaugeEls) {
+    const v = stats[g.k];
+    g.val.style.strokeDashoffset = (119.4 * (1 - v / 100)).toFixed(1);
+    g.el.classList.toggle('low', v < 25);
   }
   const h = Math.floor(game.time), m = Math.floor((game.time - h) * 60);
-  $('clock').textContent = `Día ${game.dayN} · ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-  $('inv').textContent = surv.invText() + ` · Linterna ${Math.round(game.battery)}%`;
-  $('status').textContent = surv.statuses().join(' · ');
+  $('clock-time').textContent = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  $('clock-day').textContent = `Día ${game.dayN}`;
+  $('dial-orb').style.transform = `rotate(${((game.time - 12) / 24) * 360}deg)`;
+  $('dial-orb').style.opacity = 0.45 + world.day * 0.55;
+
+  // Mochila: una etiqueta por cosa que llevás, y una barra de peso
+  const chips = Object.keys(inv).filter((k) => inv[k] > 0).map((k) => [ITEMS[k].name, inv[k]]);
+  if (surv.can) chips.push(['Lata', surv.can === 'vacia' ? 'vacía' : surv.can === 'sucia' ? 'sin hervir' : 'agua limpia']);
+  const sig = chips.join('|');
+  if (sig !== invSig) { invSig = sig; $('inv').innerHTML = chips.map(([n, v]) => `<span>${n}<b>${v}</b></span>`).join(''); }
+  $('weight').firstChild.style.width = Math.min(100, surv.weight() * 10) + '%';
+  $('weight').classList.toggle('heavy', surv.overloaded);
+  const st = surv.statuses().join('|');
+  if (st !== statusSig) { statusSig = st; $('status').innerHTML = st ? st.split('|').map((t) => `<span>${t}</span>`).join('') : ''; }
+
+  $('batt').style.strokeDashoffset = (135.1 * (1 - game.battery / 100)).toFixed(1);
+  $('q-light').classList.toggle('on', game.lightOn);
+  $('q-light').classList.toggle('weak', game.battery < 20);
   $('q-body').classList.toggle('alert', surv.wounds.some((w) => !w.bandaged));
   $('vignette').style.opacity = clamp((65 - stats.sanity) / 65, 0, 1).toFixed(2);
   if (game.bodyOpen && surv.dirty) drawBody();

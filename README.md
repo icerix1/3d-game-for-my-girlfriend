@@ -21,16 +21,16 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
 
 | | PC | Móvil |
 |---|---|---|
-| Moverse | WASD (Shift corre) | Mitad izquierda (🏃 para correr) |
+| Moverse | WASD (Shift corre) | Mitad izquierda (botón de flechas para correr) |
 | Mirar | Mouse | Mitad derecha de la pantalla |
 | Usar / agarrar / comer / beber | E | Botón |
 | Segunda acción (leña, llenar lata) / hervir | G / H | Botón |
 | Beber de la lata | V | Botón |
 | Hacer fogata (3 palos) | Q | Botón |
 | Armar refugio | T | Botón |
-| Revisar el cuerpo | B | 🩹 |
+| Revisar el cuerpo | B | Botón de la figura |
 | Dormir (junto al fuego) | R | Botón |
-| Linterna | F | 🔦 |
+| Linterna | F | Botón de la linterna |
 
 ## Qué hay
 
@@ -56,7 +56,7 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
   el fuego y se toma limpia. La lluvia también llena la lata.
 - Comida: bayas rojas y hongos lisos se comen; las bayas oscuras y los hongos
   con pintas claras intoxican.
-- Cuerpo (B o 🩹): cortes, sanguijuelas e infecciones. Los cortes se vendan con
+- Cuerpo (tecla B o el botón de la figura): cortes, sanguijuelas e infecciones. Los cortes se vendan con
   hojas; las infecciones se curan con hierba medicinal (flores blancas).
 - Refugio (6 palos y 6 hojas): protege de la lluvia y permite dormir.
 - Linterna con pilas que se gastan.

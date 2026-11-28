@@ -59,7 +59,8 @@ export class Builder {
     return this;
   }
   // Tira de quads que sale de `base` en la dirección `ang`, con arco y caída.
-  strip(base, ang, L, W, droop, lift, rect, roll = 0, rows = 3) {
+  // Con `fin` la tira se arma de canto (vertical) en lugar de acostada.
+  strip(base, ang, L, W, droop, lift, rect, roll = 0, rows = 3, fin = false) {
     const dx = Math.cos(ang), dz = Math.sin(ang), [u0, v0, u1, v1] = rect;
     const b0 = this.p.length / 3;
     for (let r = 0; r < rows; r++) {
@@ -67,7 +68,8 @@ export class Builder {
       const y = base.y + Math.sin(s * Math.PI) * lift * L - droop * s * s * L;
       const cx = base.x + dx * s * L, cz = base.z + dz * s * L;
       for (const side of [-1, 1]) {
-        this.p.push(cx - dz * side * W / 2, y + side * roll * W / 2, cz + dx * side * W / 2);
+        if (fin) this.p.push(cx, y + side * W / 2, cz);
+        else this.p.push(cx - dz * side * W / 2, y + side * roll * W / 2, cz + dx * side * W / 2);
         const nx = dx * 0.45, nz = dz * 0.45, nl = Math.hypot(nx, 1, nz);
         this.n.push(nx / nl, 1 / nl, nz / nl);
         this.u.push(u0 + (u1 - u0) * s, side < 0 ? v0 : v1);
@@ -159,7 +161,7 @@ function makeTree(R, Q, kind) {
       const c = V(p.x + o.x, p.y + o.y, p.z + o.z);
       fb.quad(c, ax, ay, ATLAS.leaves, nrm);
       // Un segundo plano cruzado: así el racimo tiene cuerpo desde cualquier ángulo, también desde abajo.
-      if (hi) fb.quad(c, ax, nrm.clone().multiplyScalar(ax.length() * 0.9), ATLAS.leaves, nrm);
+      fb.quad(c, ax, nrm.clone().multiplyScalar(ax.length() * 0.9), ATLAS.leaves, nrm);
     }
   };
   const base = V(0, -0.35, 0);
@@ -180,7 +182,7 @@ function makeTree(R, Q, kind) {
         tb.tube(br.pts, taper(br.pts.length - 1, rad, rad * 0.55), depth ? (hi ? 4 : 3) : 5);
         if (depth < maxDepth) fork(br.end, br.dir, rad * 0.55, len * 0.72, depth + 1);
         else {
-          blob(br.end, hi ? 5 : 3, (hi ? 0.9 : 1.1) * big, 0.9 * big);
+          blob(br.end, hi ? 5 : 2, (hi ? 0.9 : 1.15) * big, 0.9 * big);
           tuft(br.end, ATLAS.branch, 2, 1.5 * big, 1.25 * big, 0.2, 0.7);
           if (R() < 0.6) blob(br.pts[1], 2, 1.0 * big, 0.6);
         }
@@ -198,6 +200,7 @@ function makeTree(R, Q, kind) {
       const br = path(at(tr.pts, t), V(Math.cos(a), rr(0.1, 0.65), Math.sin(a)).normalize(), rr(1.4, 3.6), 2, 0.16, 0.05);
       tb.tube(br.pts, taper(2, r * 0.3, r * 0.1), 4);
       tuft(br.end, ATLAS.pine, Q.treeCards - 1, 1.9, 1.6, -0.15, 0.3);
+      if (Q.treeFins > 0) fb.strip(V(br.end.x, br.end.y, br.end.z), a, 1.6, 1.0, 0.1, 0.1, ATLAS.pine, 0, rows, true);
       if (hi) tuft(br.pts[1], ATLAS.pine, 2, 1.5, 1.3, -0.1, 0.3);
     }
     tuft(tr.end, ATLAS.pine, 4, 1.8, 1.5, -0.25, 0.2);
@@ -218,7 +221,9 @@ function makeTree(R, Q, kind) {
         if (R() < 0.15) continue;
         const a = (c / cards) * 6.28 + l * 0.9 + rr(-0.45, 0.45);
         const L = Lb * rr(0.55, 1.2) * (1 + lop * Math.cos(a - a0));
-        fb.strip(at(tr.pts, t), a, L, L * rr(0.75, 1.05), rr(0.25, 0.75), 0.1, ATLAS.pine, rr(-0.3, 0.3), rows);
+        const p0 = at(tr.pts, t), droop = rr(0.25, 0.75);
+        fb.strip(p0, a, L, L * rr(0.75, 1.05), droop, 0.1, ATLAS.pine, rr(-0.3, 0.3), rows);
+        if (Q.treeFins >= 1 || (Q.treeFins > 0 && c % 2 === 0)) fb.strip(p0, a, L * 0.95, L * 0.5, droop, 0.1, ATLAS.pine, 0, rows, true);
       }
     }
     for (const a of [0, Math.PI / 2]) fb.quad(V(tr.end.x, tr.end.y - 0.4, tr.end.z), V(0, 1.3, 0), V(Math.cos(a) * 0.8, 0, Math.sin(a) * 0.8), ATLAS.pine, UP);
