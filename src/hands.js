@@ -315,61 +315,128 @@ export function createHands(camera, Q, tex, ATLAS) {
     }
   };
 
-  const state = (pose) => ({ p: pose.p.clone(), q: pose.q.clone(), curl: [...pose.curl], spread: pose.spread, thumb: [...pose.thumb] });
+  const state = (pose) => ({ p: pose.p.clone(), q: pose.q.clone(), curl: [...pose.curl], spread: pose.spread, thumb: [...pose.thumb], wrist: pose.wrist || 0 });
   const cur = { r: state(POSE.hide), l: state(LP.hide) };
-  const ease = (c, t, k, fit) => {
-    c.p.lerp(t.p, k); c.q.slerp(t.q, k);
+  const copyState = (a, b) => { a.p.copy(b.p); a.q.copy(b.q); a.spread = b.spread; a.wrist = b.wrist; for (let i = 0; i < 3; i++) { a.curl[i] = b.curl[i]; a.thumb[i] = b.thumb[i]; } };
+  // Mezcla entre dos estados (e de 0 a 1). `fit` reemplaza los dedos por los del agarre de un objeto.
+  const blend = (c, a, t, e, fit) => {
+    c.p.lerpVectors(a.p, t.p, e); c.q.slerpQuaternions(a.q, t.q, e);
     const tc = fit ? fit.curl : t.curl, tt = fit ? fit.thumb : t.thumb;
-    for (let i = 0; i < 3; i++) { c.curl[i] += (tc[i] - c.curl[i]) * k; c.thumb[i] += (tt[i] - c.thumb[i]) * k; }
-    c.spread += (t.spread - c.spread) * k;
+    for (let i = 0; i < 3; i++) { c.curl[i] = a.curl[i] + (tc[i] - a.curl[i]) * e; c.thumb[i] = a.thumb[i] + (tt[i] - a.thumb[i]) * e; }
+    c.spread = a.spread + (t.spread - a.spread) * e; c.wrist = a.wrist + ((t.wrist || 0) - a.wrist) * e;
+  };
+  const ease = (c, t, k) => blend(c, c, t, k);
+  const smooth = (u) => u * u * (3 - 2 * u);
+
+  // ---------- Mano izquierda: secuencias de pasos ----------
+  // Cada paso va de donde estaba la mano a una postura, con aceleración y frenado, en `move` segundos,
+  // y se sostiene hasta `t`. prop = qué lleva; cb = se llama al empezar el paso (el momento de cerrar los dedos).
+  const OPEN = { curl: [0.22, 0.28, 0.18], thumb: [0.85, 0.05, 0.1] };
+  const from = state(LP.hide), tmp = new THREE.Vector3(), mB = new THREE.Matrix4();
+  let seq = [], prop = null, working = 0, stepT = 0, dip = 0;
+  const show = (name) => { for (const k in PROPS) PROPS[k].mesh.visible = k === name; prop = name ? PROPS[name] : null; };
+  const play = (steps) => { for (const st of seq) if (st.cb) st.cb(); seq = steps; stepT = 0; copyState(from, cur.l); };
+  // Postura para estirarse hacia un punto del mundo: el antebrazo viene del hombro, la muñeca baja hacia el objeto.
+  const SHOULDER = V(-0.24, -0.34, 0.08);
+  const reachPose = (world, extra, closed) => {
+    const d = world ? camera.worldToLocal(tmp.copy(world)) : tmp.set(-0.1, -0.5, -0.85);
+    if (d.z > -0.25) d.set(-0.1, -0.5, -0.85);
+    d.normalize();
+    d.x = Math.max(-0.55, Math.min(0.3, d.x)); d.y = Math.max(-0.5, Math.min(0.15, d.y)); d.normalize();
+    const pos = d.clone().multiplyScalar(0.46 + extra).add(V(-0.04, -0.03, 0));
+    const z = SHOULDER.clone().sub(pos).normalize(), y = V(0, 1, 0).addScaledVector(z, -z.y).normalize(), x = new THREE.Vector3().crossVectors(y, z);
+    return { p: pos, q: new THREE.Quaternion().setFromRotationMatrix(mB.makeBasis(x, y, z)), curl: OPEN.curl, spread: closed ? 0.2 : 0.9, thumb: OPEN.thumb, wrist: Math.max(-0.9, d.y * 1.1 - 0.15) };
+  };
+  const pick = (name, world, cb, after) => {
+    const pr = PROPS[name], grip = pr.kind === 'cup' ? undefined : name;
+    return [{ dyn: reachPose(world, 0), t: 0.27, dip: 1 }, { dyn: reachPose(world, 0.07, true), t: 0.17, move: 0.11, prop: grip, fitOf: name, cb, dip: 1 }, ...after];
   };
 
-  // Secuencia de la mano izquierda: pasos { pose, t, prop } que se van consumiendo. `work` mueve las dos.
-  let seq = [], prop = null, working = 0;
-  const show = (name) => { for (const k in PROPS) PROPS[k].mesh.visible = k === name; prop = name ? PROPS[name] : null; };
+  // ---------- Mano derecha: linterna ----------
+  let lastTorch = false, clickT = 9, lagX = 0, lagY = 0;
+  const aim = { x: 0, y: 0 };
 
   return {
-    reach() { seq = [{ pose: 'reach', t: 0.4 }]; show(null); },
-    // Agarrar algo y mirarlo un instante antes de guardarlo.
-    take(name) { seq = [{ pose: 'reach', t: 0.22 }, { pose: PROPS[name].pose || 'hold', t: 0.75, prop: name }]; },
-    eat(name) { const up = PROPS[name].pose; seq = [{ pose: 'reach', t: 0.2 }, { pose: up || 'hold', t: 0.3, prop: name }, { pose: up ? 'mouthup' : 'mouth', t: 0.8, prop: name }]; },
-    drink(name) { seq = name ? [{ pose: 'hold', t: 0.3, prop: name }, { pose: 'sip', t: 1.1, prop: name }] : [{ pose: 'reach', t: 0.35 }, { pose: 'cup', t: 0.9 }]; },
+    aim,
+    get dip() { return dip; },
+    // La luz enciende recién cuando el pulgar aprieta el botón, no al levantar la mano.
+    get lightGate() { return lastTorch && clickT < 0.3 ? 0 : 1; },
+    reach() { play([{ dyn: reachPose(null, 0), t: 0.4 }]); },
+    // Agarrar algo del mundo: estirarse, cerrar los dedos, mirarlo un instante y guardarlo.
+    take(name, world, cb) {
+      const pr = PROPS[name], look = { pose: pr.pose || 'hold', t: 0.6, prop: name, arc: 0.035 }, stow = { pose: 'hide', t: 0.26, prop: name };
+      play(world ? pick(name, world, cb, [look, stow]) : [{ ...look, cb }, stow]);
+    },
+    // Sacar algo de la mochila y echarlo al fuego.
+    give(name) { play([{ pose: 'hold', t: 0.32, prop: name }, { pose: 'over', t: 0.2, move: 0.16, prop: name }, { pose: 'over', t: 0.14 }]); },
+    eat(name, world, cb) {
+      const up = PROPS[name].pose, m = up ? 'mouthup' : 'mouth';
+      play(pick(name, world, cb, [{ pose: up || 'hold', t: 0.26, prop: name }, { pose: m, t: 0.5, prop: name, arc: 0.03 }, { pose: m, t: 0.3 }]));
+    },
+    drink(name, world) {
+      play(name ? [{ pose: 'hold', t: 0.34, prop: name }, { pose: 'sip', t: 1.0, move: 0.34, prop: name }, { pose: 'hold', t: 0.22, prop: name }]
+        : [{ dyn: reachPose(world, 0.05), t: 0.4, dip: 1 }, { pose: 'cup', t: 0.9, move: 0.36, arc: 0.03 }]);
+    },
     // Tareas largas: frotar, atar, revolver. Con `name` la izquierda sostiene eso sobre el fuego.
-    work(dur, name = null) { working = dur; seq = name ? [{ pose: 'over', t: dur, prop: name }] : []; if (!name) show(null); },
-    stop() { working = 0; seq = []; },
+    work(dur, name = null) { working = dur; play(name ? [{ pose: 'over', t: dur, move: 0.4, prop: name }] : []); if (!name) show(null); },
+    stop() { working = 0; play([]); },
 
-    // s: { torch, lit (0..1), warm, bob, tremble, moving, t }
+    // s: { torch, lit (0..1), warm, bob, tremble, moving, sprint, yawRate, pitchRate, t }
     update(dt, s) {
       const k = Math.min(1, dt * 9), dbg = window.__handPose;
       working = Math.max(0, working - dt);
-      let step = seq[0];
-      if (step) { if (step.prop !== undefined && (!prop || PROPS[step.prop] !== prop)) show(step.prop); if (!step.prop && prop) show(null); if ((step.t -= dt) <= 0) seq.shift(); }
-      else if (prop) show(null);
-      step = seq[0];
-      const dp = window.__handProp;   // solo para revisar agarres
-      if (dp) { if (PROPS[dp] !== prop) show(dp); step = { pose: dbg || PROPS[dp].pose || 'hold', prop: dp }; }
-      const busyHands = working > 0 && !step;
 
-      const rt = dbg && !dp ? POSE[dbg] || POSE.hide : s.torch ? POSE.torch : busyHands ? POSE.work : s.warm ? POSE.warm : POSE.hide;
-      const lt = dbg && !dp ? LP[dbg] || LP.hide : step ? LP[step.pose] : busyHands ? LP.work : s.warm ? LP.warm : LP.hide;
-      ease(cur.r, rt, k);
-      ease(cur.l, lt, step ? Math.min(1, dt * 13) : k, step && step.prop && PROPS[step.prop].fit ? PROPS[step.prop].fit : null);
+      // --- izquierda ---
+      let step = seq[0];
+      if (step && (stepT += dt) >= step.t) { seq.shift(); stepT = 0; copyState(from, cur.l); step = seq[0]; }
+      if (step && step.cb) { const cb = step.cb; step.cb = null; cb(); }
+      const dp = window.__handProp;   // solo para revisar agarres
+      if (dp) step = { pose: dbg || PROPS[dp].pose || 'hold', prop: dp, t: 1, move: 0.01 };
+      const want = step && step.prop ? step.prop : null;
+      if ((prop ? PROPS[want] !== prop : !!want)) show(want);
+      const busyHands = working > 0 && !step;
+      if (step) {
+        const fitOf = step.fitOf || step.prop, e = smooth(Math.min(1, stepT / (step.move || Math.min(step.t, 0.26))));
+        blend(cur.l, from, step.dyn || LP[step.pose], dp ? 1 : e, fitOf && PROPS[fitOf].fit ? PROPS[fitOf].fit : null);
+        cur.l.p.y += Math.sin(Math.PI * e) * (step.arc || 0);   // la mano sube en arco, no en línea recta
+      } else ease(cur.l, dbg && !dp ? LP[dbg] || LP.hide : busyHands ? LP.work : s.warm ? LP.warm : LP.hide, k);
+      dip += ((step && step.dip ? 1 : 0) - dip) * Math.min(1, dt * 9);
+
+      // --- derecha ---
+      if (s.torch !== lastTorch) { lastTorch = s.torch; clickT = 0; }
+      clickT += dt;
+      const holding = s.torch || clickT < 0.2;   // al apagar, la mano se queda un instante antes de bajar
+      ease(cur.r, dbg && !dp ? POSE[dbg] || POSE.hide : holding ? POSE.torch : busyHands ? POSE.work : s.warm ? POSE.warm : POSE.hide, Math.min(1, dt * (holding ? 7 : 9)));
+      const press = Math.exp(-(((clickT - (s.torch ? 0.3 : 0.05)) / 0.07) ** 2)) * 0.4;   // el pulgar aprieta el botón
+
+      // Inercia: al girar, las manos (y el haz de la linterna) llegan un poco después que la mirada.
+      const cl = (v, m) => Math.max(-m, Math.min(m, v));
+      lagX += (cl((s.yawRate || 0) * 0.014, 0.06) - lagX) * Math.min(1, dt * 7);
+      lagY += (cl(-(s.pitchRate || 0) * 0.012, 0.05) - lagY) * Math.min(1, dt * 7);
+      aim.x = lagX * 7; aim.y = lagY * 7;
 
       const ax = Math.min(1, camera.aspect * 0.8);   // en pantalla vertical las manos se acercan al centro
-      const sway = Math.sin(s.bob) * 0.012 * s.moving, lift = Math.abs(Math.cos(s.bob)) * 0.01 * s.moving, breathe = Math.sin(s.t * 1.6) * 0.004;
+      const amp = s.moving * (s.sprint ? 2 : 1);
+      const sway = Math.sin(s.bob) * 0.012 * amp, lift = Math.abs(Math.cos(s.bob)) * 0.01 * amp, breathe = Math.sin(s.t * 1.6) * 0.004;
       const tr = () => (Math.random() - 0.5) * 0.012 * s.tremble;
       for (const [a, c, sign] of [[R, cur.r, 1], [L, cur.l, -1]]) {
+        const mine = sign === 1 ? holding : !!step;
         // al trabajar, las manos van y vienen a contratiempo
-        const rub = busyHands && !(sign === 1 && s.torch) ? Math.sin(s.t * 13) * 0.035 * sign : 0;
-        a.arm.position.set(c.p.x * ax + sway + tr(), c.p.y + lift + breathe + tr() + Math.abs(rub) * 0.3, c.p.z + rub);
+        const rub = busyHands && !mine ? Math.sin(s.t * 13) * 0.035 * sign : 0;
+        a.arm.position.set(c.p.x * ax + sway + tr() + lagX, c.p.y + lift + breathe + tr() + Math.abs(rub) * 0.3 + lagY, c.p.z + rub);
         a.arm.quaternion.copy(c.q);
         const view = window.__handView;   // solo para revisar la mano desde otros ángulos
         if (view && sign === (view.left ? -1 : 1)) { a.arm.position.fromArray(view.p); a.arm.rotation.fromArray(view.e); }
+        else {
+          // pulso natural: nunca del todo quietas
+          a.arm.rotateZ(Math.sin(s.t * 0.9 + sign) * 0.012 + lagX * 0.8); a.arm.rotateX(Math.sin(s.t * 0.7 + sign * 2) * 0.01 - lagY * 0.8);
+        }
         if (s.tremble > 0) a.arm.rotateX(tr() * 4);
-        a.hand.rotation.set(Math.sin(s.bob + sign) * 0.03 * s.moving, 0, 0);   // la muñeca acompaña un poco el paso
-        a.setPose(c.curl, c.spread, c.thumb);
+        a.hand.rotation.set(c.wrist + Math.sin(s.bob + sign) * 0.03 * amp, 0, 0);   // la muñeca acompaña el paso
+        const th = sign === 1 ? [c.thumb[0], c.thumb[1], c.thumb[2] + press] : c.thumb;
+        a.setPose(c.curl, c.spread, th);
       }
-      torch.visible = !!s.torch || cur.r.p.y < -0.5 || dbg === 'torch';
+      torch.visible = holding || cur.r.p.y < -0.5 || dbg === 'torch';
       lens.material.color.setScalar(s.torch ? 0.15 + s.lit * 0.75 : 0.05);
     },
   };

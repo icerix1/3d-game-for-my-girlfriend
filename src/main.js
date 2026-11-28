@@ -111,12 +111,12 @@ if (params.has('hora')) game.time = +params.get('hora');
 if (params.has('palos')) { surv.inv.palo = +params.get('palos'); surv.inv.yesca = 3; surv.inv.hoja = 6; }
 const mind = game.mind = new Mind(game);
 window.__game = game; game.hands = hands;
-game.step = (n) => { for (let i = 0; i < n && game.running; i++) update(0.05); };   // para pruebas
+game.step = (n) => { for (let i = 0; i < n && game.running; i++) update(0.05); idleFrames = 0; };   // para pruebas
 
 const { player, stats } = game;
 const inv = surv.inv;
 const fwd = new THREE.Vector3(), fwd3 = new THREE.Vector3(), tmpV = new THREE.Vector3();
-let stepDist = 0, bob = 0, target = null, tSec = 0, lastYaw = player.yaw, roll = 0, sprintToggle = false;
+let stepDist = 0, bob = 0, target = null, tSec = 0, lastYaw = player.yaw, lastPitch = 0, pitchRate = 0, roll = 0, sprintToggle = false;
 let breathT = 2, waterT = 0, water = null, leechWarn = 0;
 
 // ---------- Entrada ----------
@@ -310,35 +310,38 @@ function doAction(id) {
   if (target.type === 'fire') {
     const f = target.fire;
     if (id === 'use' && f.fuel <= 0) return lightFire(f);
-    if (id === 'use' && inv.palo > 0) { inv.palo--; f.fuel = Math.min(600, f.fuel + 45); f.fake = false; audio.pickup(); hands.take('stick'); }
-    if (id === 'alt' && inv.lena > 0 && f.fuel > 0) { inv.lena--; f.fuel = Math.min(600, f.fuel + 160); f.fake = false; audio.pickup(); hands.take('log'); }
+    if (id === 'use' && inv.palo > 0) { inv.palo--; f.fuel = Math.min(600, f.fuel + 45); f.fake = false; audio.pickup(); hands.give('stick'); }
+    if (id === 'alt' && inv.lena > 0 && f.fuel > 0) { inv.lena--; f.fuel = Math.min(600, f.fuel + 160); f.fake = false; audio.pickup(); hands.give('log'); }
     if (id === 'boil' && surv.can === 'sucia' && f.fuel > 0) startBusy('Hirviendo el agua…', 8, () => { surv.can = 'limpia'; msg('El agua hirvió. Ya se puede tomar.'); }, 'can');
     return;
   }
   if (target.type === 'water') {
-    if (id === 'use') { surv.drink(35, false); audio.drink(); hands.drink(null); }
+    if (id === 'use') { surv.drink(35, false); audio.drink(); hands.drink(null, tmpV.set(player.pos.x + fwd.x * 0.9, heightAt(player.pos.x, player.pos.z) + 0.1, player.pos.z + fwd.z * 0.9)); }
     if (id === 'alt' && surv.can && surv.can !== 'limpia') { surv.can = 'sucia'; audio.drink(); hands.take('can'); msg('Llenaste la lata. Hervila antes de tomar.'); }
     return;
   }
   if (id !== 'use') return;
-  const take = (k, held, n = 1) => { if (!surv.add(k, n)) return false; it.alive = false; it.mesh.visible = false; audio.pickup(); hands.take(held); return true; };
+  // Dónde está lo que vas a agarrar (para estirar la mano hacia ahí). Desaparece del suelo cuando la mano lo cierra.
+  const at = it ? tmpV.set(target.px ?? it.x, heightAt(it.x, it.z) + (it.type === 'bush' ? 0.7 : 0.12), target.pz ?? it.z) : null;
+  const grab = () => { it.mesh.visible = false; audio.pickup(); };
+  const take = (k, held, n = 1) => { if (!surv.add(k, n)) return false; it.alive = false; hands.take(held, at, grab); return true; };
   switch (target.type) {
     case 'stick': take('palo', 'stick'); break;
     case 'tinder': take('yesca', 'tinder'); break;
     case 'herb': take('hierba', 'herb'); break;
     case 'leaf':
       if (!surv.add('hoja', 3)) break;
-      it.full = false; it.regrow = HOUR * 20; it.mesh.scale.multiplyScalar(0.5); it.mesh.updateMatrix(); audio.pickup(); hands.take('leaf');
+      it.full = false; it.regrow = HOUR * 20; it.mesh.scale.multiplyScalar(0.5); it.mesh.updateMatrix(); audio.pickup(); hands.take('leaf', at);
       break;
     case 'log':
       if (it.left <= 0) { msg('A este tronco no le queda leña suelta.'); break; }
       if (!surv.add('lena')) break;
-      it.left--; audio.pickup(); hands.take('log');
+      it.left--; audio.pickup(); hands.take('log', at);
       if (Math.random() < 0.12) { surv.hurt('cut', false); msg('Te clavaste una astilla en el brazo.'); }
       break;
     case 'can':
       if (surv.can) { msg('Ya tenés una lata.'); break; }
-      surv.can = 'vacia'; it.alive = false; it.mesh.visible = false; audio.pickup(); hands.take('can');
+      surv.can = 'vacia'; it.alive = false; hands.take('can', at, grab);
       msg('Una lata vieja. Sirve para juntar agua y hervirla.');
       break;
     case 'pack':
@@ -351,13 +354,13 @@ function doAction(id) {
       });
       break;
     case 'bush':
-      it.full = false; it.part.visible = false; it.regrow = HOUR * 30;
-      surv.eat(20, it.toxic); stats.thirst = clamp(stats.thirst + 3); audio.eat(); hands.eat('berry');
+      it.full = false; it.regrow = HOUR * 30;
+      surv.eat(20, it.toxic); stats.thirst = clamp(stats.thirst + 3); hands.eat('berry', at, () => { it.part.visible = false; audio.eat(); });
       if (it.toxic) msg('Estas bayas eran más oscuras. Tienen un gusto amargo.');
       break;
     case 'mushroom':
-      it.alive = false; it.mesh.visible = false;
-      surv.eat(13, it.toxic); audio.eat(); hands.eat('mushroom');
+      it.alive = false;
+      surv.eat(13, it.toxic); hands.eat('mushroom', at, () => { it.mesh.visible = false; audio.eat(); });
       if (it.toxic) msg('Tenían pintas claras en el sombrero. Saben raro.');
       break;
   }
@@ -493,8 +496,10 @@ function update(dt) {
   const mad = Math.max(0, 1 - stats.sanity / 40), sick = surv.poison > 0 || surv.fever ? 1 : 0;
   const turn = (player.yaw - lastYaw) / Math.max(dt, 0.001);
   lastYaw = player.yaw;
+  pitchRate = (player.pitch - lastPitch) / Math.max(dt, 0.001); lastPitch = player.pitch;
   roll += ((-mx * 0.018 * (moving ? 1 : 0) + clamp(turn * 0.006, -0.03, 0.03)) - roll) * Math.min(1, dt * 6);
   camera.position.copy(player.pos);
+  camera.position.y -= hands.dip * 0.3;   // te agachás un poco al agarrar algo del suelo
   camera.position.y += Math.sin(bob * 2) * 0.035 * (sprint ? 1.5 : 1) + Math.sin(tSec * 1.6) * 0.006;
   camera.position.x += Math.cos(bob) * 0.02 * cos; camera.position.z -= Math.cos(bob) * 0.02 * sin;
   camera.rotation.set(player.pitch + Math.sin(bob * 2) * 0.004, player.yaw, roll + Math.sin(tSec * 0.7) * 0.025 * (mad + sick * 0.6));
@@ -520,7 +525,8 @@ function update(dt) {
   const weak = game.battery < 20;
   const flick = game.flicker > 0 || (weak && Math.random() < 0.04) ? (Math.random() > 0.55 ? 1 : 0.05) : 1;
   const lit = game.lightOn ? flick * (weak ? 0.35 + game.battery / 31 : 1) : 0;
-  torch.intensity = 90 * lit;
+  torch.intensity = 90 * lit * hands.lightGate;
+  torch.target.position.set(0.02 + hands.aim.x, -0.02 + hands.aim.y, -2);
 
   // Supervivencia
   const fireNear = world.litFire(player.pos);
@@ -553,7 +559,7 @@ function update(dt) {
     if (Math.abs(it.x - player.pos.x) > 7 || Math.abs(it.z - player.pos.z) > 7) continue;
     if (it.len) {   // tronco: el punto más cercano a lo largo
       const s = clamp((player.pos.x - it.x) * it.dx + (player.pos.z - it.z) * it.dz, -it.len / 2, it.len / 2);
-      consider(it.x + it.dx * s, it.z + it.dz * s, { type: 'log', item: it });
+      consider(it.x + it.dx * s, it.z + it.dz * s, { type: 'log', item: it, px: it.x + it.dx * s, pz: it.z + it.dz * s });
     } else consider(it.x, it.z, { type: it.type, item: it });
   }
   if (!target && depth > -0.3) target = { type: 'water' };
@@ -575,7 +581,7 @@ function update(dt) {
   flies.visible = fu.uAmount.value > 0.01;
 
   const scared = Math.max(mad, stats.energy < 10 ? 0.6 : 0, stats.warmth < 25 ? 0.8 : 0);
-  hands.update(dt, { torch: game.lightOn, lit, warm: byFire && !moving && fireNear.dist < 3.2, bob, tremble: scared, moving: moving ? 1 : 0, t: tSec });
+  hands.update(dt, { torch: game.lightOn, lit, warm: byFire && !moving && fireNear.dist < 3.2, bob, tremble: scared, moving: moving ? 1 : 0, sprint, yawRate: turn, pitchRate, t: tSec });
   fauna.update(dt, { pos: player.pos, yaw: player.yaw, day: world.day, moving, lightOn: game.lightOn, sanity: stats.sanity, rain: weather.rain, fogRange: env.fogRange, t: tSec });
 
   if ((waterT -= dt) <= 0) { waterT = 0.5; water = world.nearestWater(player.pos); }
@@ -710,7 +716,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const raw = (now - last) / 1000, dt = Math.min(0.05, raw);
   last = now;
-  const live = game.running && !game.paused && !game.sleeping;
+  const live = game.running && !game.paused && !game.sleeping && !window.__freeze;
   if (live) { update(dt); if (raw < 0.5) adaptResolution(raw); }
   // En pausa, en el menú o con la pestaña oculta no se vuelve a dibujar: ahorra batería.
   if (document.hidden || (!live && idleFrames++ > 2)) return;
