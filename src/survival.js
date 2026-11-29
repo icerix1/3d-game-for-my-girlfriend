@@ -148,7 +148,7 @@ export class Survival {
     s.warmth = clamp(s.warmth + (ambient - s.warmth) * 0.03 * dt);
 
     // Cordura
-    let ds = lerp(-0.25, 0.15, c.day) - c.cloud * 0.05;
+    let ds = lerp(-0.25, 0.15, c.day) * (c.pace || 1) - c.cloud * 0.05;   // mismo efecto por día o por noche, duren lo que duren
     if (night > 0.5 && c.lightOn) ds += 0.12;
     if (c.byFire) ds += 0.75;
     if (c.sheltered) ds += 0.1;

@@ -44,7 +44,7 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
 - El suelo acompaña: pasto en los claros, agujas bajo las coníferas y hojarasca
   bajo los árboles de hoja ancha.
 - Laguna, arroyo, senderos, troncos caídos, tocones y campamentos abandonados.
-- Ciclo de día y noche (un día dura 10 minutos) y clima: despejado, nublado,
+- Ciclo de día y noche (el día dura 15 minutos y la noche 10; se empieza a las 6:40, con el sol ya arriba) y clima: despejado, nublado,
   lluvia y tormenta con relámpagos. Niebla más densa al amanecer.
 - Animales inofensivos: pájaros que salen volando, un ciervo que huye,
   luciérnagas, y ojos que brillan con la linterna.

@@ -721,7 +721,9 @@ export function createWorld(scene, tex, Q) {
         sun.shadow.needsUpdate = true; shadowT = 0; lastSnap.copy(snap); lastDir.copy(env.lightDir);
       }
 
-      hemi.intensity = lerp(0.13, 1.2, day) * (1 - wx.cloud * 0.35) + wx.flash * 1.5;
+      // Con el sol en el horizonte casi no hay luz directa: se compensa con luz de cielo para que amanecer y atardecer no queden a oscuras.
+      const low = Math.max(0, 1 - Math.abs(elev) / 0.3) * day;
+      hemi.intensity = (lerp(0.13, 1.2, day) + low * 0.75) * (1 - wx.cloud * 0.35) + wx.flash * 1.5;
       hemi.color.lerpColors(C.hemiN, C.hemiD, day);
       hemi.groundColor.lerpColors(C.gndN, C.gndD, day);
       tmpC.copy(C.grey).multiplyScalar(lerp(0.035, 1, day));

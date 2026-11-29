@@ -12,7 +12,10 @@ import { Survival, renderBody, bodySummary, ITEMS } from './survival.js';
 import { createHands } from './hands.js';
 import { createFauna } from './fauna.js';
 
-const HOUR = 25;            // segundos reales por hora de juego (un día = 10 min)
+const HOUR = 25;            // unidad con la que se cuenta el tiempo sobrevivido (25 por hora de juego)
+// El día (6 a 18) dura 15 minutos reales y la noche 10: las horas de día pasan más lento.
+const hourSec = (t) => (t >= 6 && t < 18 ? 75 : 50);
+const pace = () => HOUR / hourSec(game.time);   // cuánto más lento corre el reloj respecto del ritmo original
 const EYE = 1.78;
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -116,7 +119,7 @@ const game = {
   world, audio, Q, renderer, surv, weather, fauna,
   player: { pos: new THREE.Vector3(0, 0, 0), yaw: -2.2, pitch: 0 },
   stats: surv.stats,
-  time: 16.5, dayN: 1, alive: 0,
+  time: 6.7, dayN: 1, alive: 0,   // 6:40: el sol ya salió del todo
   lightOn: false, battery: 100, flicker: 0, brand: 0, diffName: 'normal', diff: DIFFS.normal,
   running: false, paused: false, sleeping: false, bodyOpen: false, busy: null,
 };
@@ -354,7 +357,7 @@ function doAction(id) {
     if (inv.antorcha < 1) { msg('No tenés antorchas. Se arman con un palo y yesca.'); return; }
     const lf = world.litFire(player.pos);
     if (!lf || lf.dist > 3.4) { msg('Necesitás una fogata encendida para prenderla.'); return; }
-    inv.antorcha--; game.brand = 170; game.lightOn = false; audio.strike();
+    inv.antorcha--; game.brand = 280; game.lightOn = false; audio.strike();
     return;
   }
   if (id === 'k') {
@@ -688,7 +691,7 @@ function sleep(fire) {
     const disturbed = stats.sanity < 40;
     if (disturbed) hours = Math.min(hours, 1.5 + Math.random() * 2);
     const roofed = world.sheltered(player.pos), soaked = weather.rain > 0.2 && !roofed;
-    advance(hours * HOUR);
+    advanceHours(hours);
     weather.left -= hours * HOUR * 0.5;
     const sh = world.shelterAt(player.pos), bed = !!(sh && sh.bed);
     stats.energy = clamp(stats.energy + hours * (bed ? 16 : roofed ? 13 : 10));
@@ -754,8 +757,11 @@ function dreamTick(dt) {
 }
 
 function advance(seconds) {
-  game.time += seconds / HOUR;
-  game.alive += seconds;
+  advanceHours(seconds / hourSec(game.time));
+}
+function advanceHours(h) {
+  game.time += h;
+  game.alive += h * HOUR;
   while (game.time >= 24) { game.time -= 24; game.dayN++; }
 }
 
@@ -830,7 +836,7 @@ function update(dt) {
   camera.rotation.set(player.pitch + Math.sin(bob * 2) * 0.004, player.yaw, roll + Math.sin(tSec * 0.7) * 0.025 * (mad + sick * 0.6));
   camera.updateMatrixWorld();
 
-  weather.burn = game.diff.burn;
+  weather.burn = game.diff.burn * pace();   // la leña rinde lo mismo por noche aunque la noche dure más
   world.update(game.time, dt, player.pos, tSec, weather);
   const night = 1 - world.day, env = world.env;
   // El plano lejano acompaña a la niebla: lo que ya no se ve tampoco se procesa.
@@ -841,7 +847,7 @@ function update(dt) {
 
   // Linterna: gasta pilas, y con poca carga se apaga de a ratos
   if (game.lightOn) {
-    game.battery -= dt * (100 / 420);
+    game.battery -= dt * (100 / 700);
     if (game.battery <= 0) {
       if (inv.pila > 0) { inv.pila--; game.battery = 100; msg('Cambiaste las pilas de la linterna.'); }
       else { game.battery = 0; game.lightOn = false; msg('La linterna se quedó sin pilas.'); }
@@ -866,7 +872,7 @@ function update(dt) {
   // Supervivencia
   const fireNear = world.litFire(player.pos);
   const byFire = !!(fireNear && fireNear.dist < 7 && !fireNear.fire.fake);
-  surv.update(dt, { day: world.day, cloud: weather.cloud, rain: weather.rain, byFire, wading, sheltered, moving, sprint, lightOn: game.lightOn || game.brand > 0, need: game.diff.need, cold: game.diff.cold, walled: !!(world.shelterAt(player.pos) || {}).wall });
+  surv.update(dt, { day: world.day, cloud: weather.cloud, rain: weather.rain, byFire, wading, sheltered, moving, sprint, lightOn: game.lightOn || game.brand > 0, need: game.diff.need, cold: game.diff.cold, pace: pace(), walled: !!(world.shelterAt(player.pos) || {}).wall });
   if (stats.health <= 0) return die();
   if (world.roadDist(player.pos) < 2.4) return escape();
   // Tropezar corriendo a oscuras, y sanguijuelas en el agua
@@ -1116,7 +1122,7 @@ $('start').onclick = () => {
   if (!game.running) {
     game.running = true; dSel.disabled = true; $('log').hidden = true;
     for (const id of ['hud', 'actions', 'cross', 'quick']) $(id).hidden = false;
-    setTimeout(() => msg('Hace frío. Pronto va a oscurecer.'), 1500);
+    setTimeout(() => msg('Recién amaneció. Tenés todo el día por delante.'), 1500);
     setTimeout(() => msg('Hay un sendero. Juntá palos y pasto seco para el fuego.'), 7500);
   }
   game.paused = false;
