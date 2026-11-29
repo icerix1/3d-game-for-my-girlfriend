@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createWorld, heightAt, waterDepth, WORLD } from './world.js';
-import { PATHS, STREAM, ROAD, GULLIES } from './terrain.js';
+import { PATHS, STREAM, ROAD, GULLIES, ROAD_DIR, lineDist } from './terrain.js';
 import { GameAudio } from './audio.js';
 import { Mind } from './mind.js';
 import { pickQuality, saveQuality } from './quality.js';
@@ -98,7 +98,16 @@ function msg(text) {
 }
 
 // ---------- Estado ----------
+// ---------- Opciones (se recuerdan en el dispositivo) y dificultad (se elige al empezar la partida) ----------
+const opts = { vol: 1, sens: 1, btn: 1 };
+try { Object.assign(opts, JSON.parse(localStorage.getItem('nadie-mas-opts')) || {}); } catch { /* valores por defecto */ }
+const DIFFS = {
+  tranquila: { burn: 0.7, cold: 8, need: 0.8, scare: 1.5 },
+  normal: { burn: 1, cold: 0, need: 1, scare: 1 },
+  dura: { burn: 1.25, cold: -6, need: 1.2, scare: 0.7 },
+};
 const audio = new GameAudio(Q.hrtf);
+audio.setVolume(opts.vol);
 const surv = new Survival(msg);
 const weather = new Weather(params.get('clima'));
 weather.onThunder = (far) => audio.thunder(far);
@@ -108,12 +117,18 @@ const game = {
   player: { pos: new THREE.Vector3(0, 0, 0), yaw: -2.2, pitch: 0 },
   stats: surv.stats,
   time: 16.5, dayN: 1, alive: 0,
-  lightOn: false, battery: 100, flicker: 0, brand: 0,
+  lightOn: false, battery: 100, flicker: 0, brand: 0, diffName: 'normal', diff: DIFFS.normal,
   running: false, paused: false, sleeping: false, bodyOpen: false, busy: null,
 };
 if (params.has('cordura')) game.stats.sanity = +params.get('cordura');
 if (params.has('hora')) game.time = +params.get('hora');
 if (params.has('palos')) { surv.inv.palo = +params.get('palos'); surv.inv.yesca = 3; surv.inv.hoja = 6; }
+game.place = () => {
+  const p = game.player.pos;
+  if (GULLIES.some((gl) => lineDist(gl, p.x, p.z, 9))) return 'gully';
+  if (waterDepth(p.x, p.z) > -1.2 || lineDist(STREAM, p.x, p.z, 12)) return 'water';
+  return 'wood';
+};
 const mind = game.mind = new Mind(game);
 window.__game = game; game.hands = hands;
 game.step = (n) => { for (let i = 0; i < n && game.running; i++) update(0.05); idleFrames = 0; };   // para pruebas
@@ -129,7 +144,7 @@ let breathT = 2, waterT = 0, water = null, leechWarn = 0;
 const keys = new Set();
 const input = { x: 0, y: 0 };
 let locked = false, everLocked = false, dragging = false;
-const KEYMAP = { KeyI: 'pack', KeyM: 'map', KeyK: 'k', KeyX: 'brand', KeyN: 'notes', KeyE: 'use', KeyG: 'alt', KeyH: 'boil', KeyQ: 'fire', KeyT: 'shelter', KeyR: 'sleep', KeyF: 'light', KeyB: 'body', KeyV: 'sip' };
+const KEYMAP = { KeyP: 'pause', KeyI: 'pack', KeyM: 'map', KeyK: 'k', KeyX: 'brand', KeyN: 'notes', KeyE: 'use', KeyG: 'alt', KeyH: 'boil', KeyQ: 'fire', KeyT: 'shelter', KeyR: 'sleep', KeyF: 'light', KeyB: 'body', KeyV: 'sip' };
 
 addEventListener('keydown', (e) => {
   keys.add(e.code);
@@ -140,6 +155,7 @@ addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 
 function look(dx, dy, k) {
+  k *= opts.sens;
   player.yaw -= dx * k;
   player.pitch = clamp(player.pitch - dy * k, -1.45, 1.45);
 }
@@ -195,9 +211,12 @@ document.addEventListener('mousemove', (e) => { if (locked) look(e.movementX, e.
 addEventListener('contextmenu', (e) => e.preventDefault());
 
 // ---------- Acciones ----------
+// Qué se puede asar, en orden de preferencia, y con qué mano se muestra.
+const RAW = { pescado: ['pescado', 'fish'], huevo: ['huevos', 'egg'], raiz: ['raíces', 'root'], hongo: ['hongos', 'mushroom'] };
+const rawFood = () => Object.keys(RAW).find((k) => inv[k] > 0) || null;
 const inPond = () => Math.hypot(player.pos.x - WORLD.pond.x, player.pos.z - WORLD.pond.z) < WORLD.pond.r + 1;
 const USE_LABEL = {
-  stone: 'Agarrar piedra',
+  stone: 'Agarrar piedra', nut: 'Juntar nueces', root: 'Arrancar raíz', nest: 'Sacar los huevos',
   stick: 'Agarrar palo', bush: 'Comer bayas', mushroom: 'Juntar hongos', tinder: 'Juntar pasto seco (yesca)',
   leaf: 'Cortar hojas', herb: 'Juntar hierba', can: 'Agarrar lata', pack: 'Revisar mochila', log: 'Juntar leña', water: 'Beber',
 };
@@ -212,8 +231,8 @@ function availableActions() {
         if (inv.palo > 0) a.push(['use', 'Echar un palo', 'E']);
         if (inv.lena > 0) a.push(['alt', 'Echar leña', 'G']);
         if (surv.can === 'sucia') a.push(['boil', 'Hervir el agua', 'H']);
-        const raw = inv.pescado > 0 ? 'pescado' : inv.hongo > 0 ? 'hongos' : null;
-        if (raw) a.push(['k', 'Asar ' + raw, 'K']);
+        const raw = rawFood();
+        if (raw) a.push(['k', 'Asar ' + RAW[raw][0], 'K']);
         if (inv.antorcha > 0 && !game.brand) a.push(['brand', 'Encender antorcha', 'X']);
       }
     } else if (target.type === 'rig') {
@@ -282,6 +301,11 @@ function lightFire(f) {
 
 function doAction(id) {
   if (game.sleeping || !game.running) return;
+  if (id === 'pause') {
+    if (game.panel) openPanel(null);
+    if (locked && document.exitPointerLock) document.exitPointerLock();   // soltar el mouse para poder usar el menú
+    return setPaused(true);
+  }
   if (id === 'body') return togglePanel('body');
   if (id === 'notes') return togglePanel('notes');
   if (id === 'pack') return togglePanel('pack');
@@ -335,13 +359,13 @@ function doAction(id) {
   }
   if (id === 'k') {
     if (target && target.type === 'fire' && target.fire.fuel > 0) {
-      const raw = inv.pescado > 0 ? 'pescado' : inv.hongo > 0 ? 'hongo' : null;
+      const raw = rawFood();
       if (!raw) return;
       startBusy('Asando…', 6, () => {
         if (inv[raw] < 1) return;
         inv[raw]--; inv[raw + 'C']++;
-        msg(raw === 'pescado' ? 'El pescado está listo.' : 'Los hongos están listos.');
-      }, raw === 'pescado' ? 'fish' : 'mushroom');
+        msg('Listo: ' + RAW[raw][0] + ' al fuego.');
+      }, RAW[raw][1]);
     } else if (target && target.type === 'water' && surv.tools.lanza && inPond()) {
       game.fishing = true;
       startBusy('Pescando…', 6, () => {
@@ -388,6 +412,9 @@ function doAction(id) {
     case 'tinder': take('yesca', 'tinder'); break;
     case 'herb': take('hierba', 'herb'); break;
     case 'stone': take('piedra', 'stone'); break;
+    case 'nut': take('nuez', 'nut', 2); break;
+    case 'root': take('raiz', 'root'); break;
+    case 'nest': take('huevo', 'egg', 2); break;
     case 'leaf':
       if (!surv.add('hoja', 3)) break;
       it.full = false; it.regrow = HOUR * 20; it.mesh.scale.multiplyScalar(0.5); it.mesh.updateMatrix(); audio.pickup(); hands.take('leaf', at);
@@ -428,7 +455,7 @@ const NOTES = [
   'Día 2. Perdí el sendero ayer a la tarde. Armé un fuego con pasto seco y me quedé al lado. De noche escuché pasos que frenaban cuando yo frenaba. Era el eco. Tiene que ser el eco.',
   'Día 5. El agua me cayó mal hasta que empecé a hervirla en la lata. Las bayas oscuras, no. Los hongos con pintas, no. Anoche alguien apiló piedras junto al fuego. No hay nadie más acá. Las apilé yo y no me acuerdo.',
   'Día 9. Ya no duermo sin fuego. Con el fuego prendido el bosque se calla. Encontré marcas mías en árboles que no conozco. Dejo la mochila: pesa demasiado. Voy a volver por ella.',
-  'Último. Desde la loma vi la ruta. Está al final del sendero largo, el que se aleja de la laguna hacia donde se pone el sol. Nunca hubo nadie siguiéndome. Era yo, sin dormir y sin comer. Si leés esto: comé, dormí, y caminá de día.',
+  'Último. Desde la loma vi la ruta. Está al final del sendero largo, el que se aleja de la laguna hacia el ' + ROAD_DIR + '. Nunca hubo nadie siguiéndome. Era yo, sin dormir y sin comer. Si leés esto: comé, dormí, y caminá de día.',
 ];
 game.notes = []; game.notesOpen = false; game.panel = null; game.ghostMarks = []; game.hints = {};
 // Con la cabeza mal, lo que leés no siempre es lo que estaba escrito.
@@ -570,6 +597,11 @@ RECIPES.push(
 const FOODS = [
   ['pescadoC', 'Pescado asado', () => surv.eat(45, false)],
   ['pescado', 'Pescado crudo', () => { surv.eat(12, false); if (Math.random() < 0.5) surv.parasiteIn = 25; msg('Crudo. Ojalá no te caiga mal.'); }],
+  ['nuez', 'Nueces', () => surv.eat(9, false)],
+  ['huevoC', 'Huevo asado', () => surv.eat(26, false)],
+  ['huevo', 'Huevo crudo', () => { surv.eat(10, false); if (Math.random() < 0.2) surv.parasiteIn = 25; }],
+  ['raizC', 'Raíz asada', () => surv.eat(20, false)],
+  ['raiz', 'Raíz cruda', () => { surv.eat(6, false); stats.thirst = clamp(stats.thirst - 4); msg('Dura y amarga. Asada debe ser otra cosa.'); }],
   ['hongoC', 'Hongos asados', (bad) => surv.eat(22, bad)],
   ['hongo', 'Hongos', (bad) => surv.eat(13, bad)],
 ];
@@ -607,11 +639,11 @@ function saveGame() {
     if (it.left !== undefined && it.left < 3) logs.push([i, it.left]);
   });
   const data = {
-    v: 1, time: game.time, dayN: game.dayN, alive: game.alive, pos: [player.pos.x, player.pos.z, player.yaw], battery: game.battery, brand: game.brand, notes: game.notes.length,
+    v: 1, seed: WORLD.seed, diff: game.diffName, time: game.time, dayN: game.dayN, alive: game.alive, pos: [player.pos.x, player.pos.z, player.yaw], battery: game.battery, brand: game.brand, notes: game.notes.length,
     surv: surv.save(), weather: [weather.kind, weather.left, weather.cloud, weather.rain, weather.wind],
     fires: world.fires.map((f) => [f.x, f.z, f.fuel]), shelters: world.shelters.map((sh) => [sh.x, sh.z, sh.yaw, sh.bed ? 1 : 0, sh.wall ? 1 : 0]),
     rigs: world.rigs.map((r) => [r.type, r.x, r.z, r.n, Math.round(r.t)]), ghost: game.ghostMarks, hints: game.hints,
-    cairns: world.cairns.map((c) => [c.position.x, c.position.z, c.userData.mine ? 1 : 0]), gone, empty, logs, seen: Array.from(seen).join(''),
+    cairns: world.cairns.map((c) => [c.position.x, c.position.z, c.userData.mine ? 1 : 0]), ni: world.items.length, gone, empty, logs, seen: Array.from(seen).join(''),
   };
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch { /* sin almacenamiento: se juega sin guardar */ }
 }
@@ -620,6 +652,7 @@ function loadGame() {
   let d = null;
   try { d = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch { return false; }
   if (!d || d.v !== 1) return false;
+  game.diffName = DIFFS[d.diff] ? d.diff : 'normal'; game.diff = DIFFS[game.diffName];
   game.time = d.time; game.dayN = d.dayN; game.alive = d.alive; game.battery = d.battery; game.brand = d.brand || 0;
   player.pos.x = d.pos[0]; player.pos.z = d.pos[1]; player.yaw = d.pos[2];
   surv.load(d.surv);
@@ -630,6 +663,8 @@ function loadGame() {
   for (const [type, x, z, n, t] of d.rigs || []) world.buildRig(type, x, z, n, t);
   game.ghostMarks = d.ghost || []; game.hints = d.hints || {};
   for (const [x, z, mine] of d.cairns) world.addCairn(x, z, !!mine);
+  // Si cambió la cantidad de objetos del mundo (versión nueva del juego), las listas viejas no sirven.
+  if (d.ni !== world.items.length) { d.gone = []; d.empty = []; d.logs = []; }
   for (const i of d.gone) { const it = world.items[i]; if (it) { it.alive = false; it.mesh.visible = false; } }
   for (const [i, regrow] of d.empty) {
     const it = world.items[i]; if (!it) continue;
@@ -646,7 +681,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) saveG
 function sleep(fire) {
   game.sleeping = true;
   $('fade').classList.add('on');
-  setTimeout(() => {
+  const wake = () => {
     const night = game.time >= 19 || game.time < 6;
     let hours = night ? ((6.5 - game.time + 24) % 24) : 3;
     hours = Math.min(hours, 9);
@@ -677,7 +712,45 @@ function sleep(fire) {
     } else if (soaked) msg('Dormiste bajo la lluvia. Estás empapado y helado.');
     else if (fire) msg(fire.fuel > 0 ? 'Dormiste. El fuego sigue encendido.' : 'Dormiste. El fuego se apagó.');
     else msg('Dormiste en el refugio. Sin fuego, la noche se hizo larga.');
-  }, 1600);
+  };
+  // Con la cabeza mal, antes de despertar hay un sueño.
+  setTimeout(() => (stats.sanity < 40 || params.has('sueno') ? dream(fire, wake) : wake()), 1600);
+}
+
+// ---------- Sueños ----------
+// Tu propia fogata vista desde lejos, con alguien sentado. Es el único lugar donde aparece una figura, y no es real.
+const figure = new THREE.Group();
+{
+  const dark = new THREE.MeshBasicMaterial({ color: 0x030303 });
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.42, 4, 8), dark); torso.position.y = 0.52; torso.rotation.x = 0.18;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.135, 10, 8), dark); head.position.set(0, 1.0, 0.07);
+  figure.add(torso, head);
+  for (const sd of [-1, 1]) { const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.5, 3, 6).rotateX(Math.PI / 2), dark); leg.position.set(sd * 0.13, 0.14, 0.38); figure.add(leg); }
+  figure.visible = false;
+  scene.add(figure);
+}
+function dream(fire, done) {
+  const fx = fire ? fire.x : player.pos.x, fz = fire ? fire.z : player.pos.z, a = Math.random() * 6.28;
+  game.dream = { t: 4.4, fx, fz, a, done };
+  const sx = fx + Math.cos(a + 2.3) * 1.35, sz = fz + Math.sin(a + 2.3) * 1.35;
+  figure.position.set(sx, heightAt(sx, sz), sz); figure.lookAt(fx, figure.position.y, fz); figure.visible = true;
+  hands.show(false);
+  document.body.classList.add('dreaming');   // sin interfaz: es un sueño
+  canvas.style.filter = 'saturate(.4) contrast(1.25) brightness(1.5) hue-rotate(160deg)';
+  $('fade').classList.remove('on');
+}
+function dreamTick(dt) {
+  const d = game.dream;
+  d.t -= dt; tSec += dt;
+  const r = 7 - (4.4 - d.t) * 0.7, cx = d.fx + Math.cos(d.a) * r, cz = d.fz + Math.sin(d.a) * r, fy = heightAt(d.fx, d.fz);
+  camera.position.set(cx, heightAt(cx, cz) + 1.45, cz); camera.lookAt(d.fx, fy + 0.7, d.fz);
+  world.update(18.25, dt, camera.position, tSec, weather);   // siempre al caer la tarde, sea la hora que sea
+  fireFX.update(dt, world.env.fire);
+  figure.visible = d.t > 0.75;   // un instante antes de despertar, ya no está
+  if (d.t > 0) return;
+  game.dream = null; figure.visible = false; canvas.style.filter = ''; hands.show(true); document.body.classList.remove('dreaming');
+  $('fade').classList.add('on');
+  setTimeout(() => { d.done(); setTimeout(() => msg('Soñaste con tu fogata. Había alguien sentado.'), 2600); }, 600);
 }
 
 function advance(seconds) {
@@ -757,6 +830,7 @@ function update(dt) {
   camera.rotation.set(player.pitch + Math.sin(bob * 2) * 0.004, player.yaw, roll + Math.sin(tSec * 0.7) * 0.025 * (mad + sick * 0.6));
   camera.updateMatrixWorld();
 
+  weather.burn = game.diff.burn;
   world.update(game.time, dt, player.pos, tSec, weather);
   const night = 1 - world.day, env = world.env;
   // El plano lejano acompaña a la niebla: lo que ya no se ve tampoco se procesa.
@@ -792,7 +866,7 @@ function update(dt) {
   // Supervivencia
   const fireNear = world.litFire(player.pos);
   const byFire = !!(fireNear && fireNear.dist < 7 && !fireNear.fire.fake);
-  surv.update(dt, { day: world.day, cloud: weather.cloud, rain: weather.rain, byFire, wading, sheltered, moving, sprint, lightOn: game.lightOn || game.brand > 0, walled: !!(world.shelterAt(player.pos) || {}).wall });
+  surv.update(dt, { day: world.day, cloud: weather.cloud, rain: weather.rain, byFire, wading, sheltered, moving, sprint, lightOn: game.lightOn || game.brand > 0, need: game.diff.need, cold: game.diff.cold, walled: !!(world.shelterAt(player.pos) || {}).wall });
   if (stats.health <= 0) return die();
   if (world.roadDist(player.pos) < 2.4) return escape();
   // Tropezar corriendo a oscuras, y sanguijuelas en el agua
@@ -852,7 +926,7 @@ function update(dt) {
 
   if ((waterT -= dt) <= 0) { waterT = 0.5; water = world.nearestWater(player.pos); }
   audio.update(dt, {
-    pos: player.pos, fwd: fwd3, day: world.day, sanity: stats.sanity, fire: env.fire, water,
+    pos: player.pos, fwd: fwd3, day: world.day, hour: game.time, sanity: stats.sanity, fire: env.fire, water,
     rain: weather.rain, wind: weather.wind, roofed: sheltered, exert: clamp((45 - stats.stamina) / 45, 0, 1),
   });
   if (post) { post.uniforms.uTime.value = tSec; post.uniforms.uMad.value = Math.max(0, 1 - stats.sanity / 55); post.uniforms.uSick.value += (sick - post.uniforms.uSick.value) * Math.min(1, dt); }
@@ -939,7 +1013,7 @@ function hud(dt) {
   $('q-light').classList.toggle('weak', game.battery < 20);
   $('q-body').classList.toggle('alert', surv.wounds.some((w) => !w.bandaged));
   const nn = game.notes.length;
-  $('goal').textContent = nn === 0 ? 'Alguien acampó acá antes. Buscá sus cosas.' : nn < NOTES.length ? `Notas ${nn} de ${NOTES.length}` : 'La ruta: al final del sendero largo, hacia el poniente.';
+  $('goal').textContent = nn === 0 ? 'Alguien acampó acá antes. Buscá sus cosas.' : nn < NOTES.length ? `Notas ${nn} de ${NOTES.length}` : `La ruta: al final del sendero largo, hacia el ${ROAD_DIR}.`;
   $('q-notes').dataset.n = nn || '';
   $('vignette').style.opacity = clamp((65 - stats.sanity) / 65, 0, 1).toFixed(2);
   if (game.bodyOpen && surv.dirty) drawBody();
@@ -954,8 +1028,27 @@ function hud(dt) {
   hints();
 }
 
+// ---------- Registro de partidas terminadas ----------
+function logRun(end) {
+  const hours = Math.floor(game.alive / HOUR);
+  let log = [];
+  try { log = JSON.parse(localStorage.getItem('nadie-mas-log')) || []; } catch { /* vacío */ }
+  log.unshift({ days: Math.floor(hours / 24), hours: hours % 24, end, notes: game.notes.length, diff: game.diffName });
+  try { localStorage.setItem('nadie-mas-log', JSON.stringify(log.slice(0, 12))); } catch { /* nada */ }
+}
+function showLog() {
+  let log = [];
+  try { log = JSON.parse(localStorage.getItem('nadie-mas-log')) || []; } catch { /* vacío */ }
+  if (!log.length) return;
+  const best = log.reduce((a, b) => (b.days * 24 + b.hours > a.days * 24 + a.hours ? b : a));
+  const line = (r) => `${r.days} d ${r.hours} h · ${r.end} · ${r.notes} nota(s) · ${r.diff}`;
+  $('log').hidden = false;
+  $('log').innerHTML = '<b>Partidas anteriores</b>' + log.slice(0, 4).map((r) => `<span>${line(r)}</span>`).join('') + `<span class="best">Mejor marca: ${best.days} d ${best.hours} h</span>`;
+}
+
 function die() {
   game.running = false;
+  logRun('murió por ' + surv.cause);
   if (document.exitPointerLock) document.exitPointerLock();
   const hours = Math.floor(game.alive / HOUR);
   $('ov-text').textContent = `Te venció ${surv.cause}. Sobreviviste ${Math.floor(hours / 24)} día(s) y ${hours % 24} hora(s). Nadie te encontró.`;
@@ -972,6 +1065,7 @@ function escape() {
   game.running = false;
   if (document.exitPointerLock) document.exitPointerLock();
   const hours = Math.floor(game.alive / HOUR), nn = game.notes.length;
+  logRun('salió del bosque');
   document.querySelector('.over').textContent = 'Saliste del bosque';
   const nightEnd = world.day < 0.4, lost = stats.sanity < 40, days = Math.floor(hours / 24);
   const arrive = nightEnd ? 'Pisás el asfalto a oscuras. A lo lejos, dos faros que se acercan.' : 'Pisás el asfalto con el sol en la cara. A lo lejos, un auto.';
@@ -1002,6 +1096,17 @@ function setPaused(p) {
   } else if (audio.ctx) audio.ctx.resume();
 }
 
+const bind = (id, key, min, apply) => {
+  const el = $(id);
+  el.value = Math.round(opts[key] * 100);
+  el.oninput = () => { opts[key] = Math.max(min, el.value / 100); apply(); try { localStorage.setItem('nadie-mas-opts', JSON.stringify(opts)); } catch { /* nada */ } };
+  apply();
+};
+bind('o-vol', 'vol', 0, () => audio.setVolume(opts.vol));
+bind('o-sens', 'sens', 0.3, () => {});
+bind('o-btn', 'btn', 0.8, () => document.documentElement.style.setProperty('--btn', opts.btn));
+const dSel = $('diff');
+dSel.onchange = () => { if (!game.running) { game.diffName = dSel.value; game.diff = DIFFS[dSel.value]; } };
 const qSel = $('quality');
 qSel.value = Q.chosen;
 qSel.onchange = () => { saveQuality(qSel.value); location.reload(); };
@@ -1009,7 +1114,7 @@ qSel.onchange = () => { saveQuality(qSel.value); location.reload(); };
 $('start').onclick = () => {
   audio.start();
   if (!game.running) {
-    game.running = true;
+    game.running = true; dSel.disabled = true; $('log').hidden = true;
     for (const id of ['hud', 'actions', 'cross', 'quick']) $(id).hidden = false;
     setTimeout(() => msg('Hace frío. Pronto va a oscurecer.'), 1500);
     setTimeout(() => msg('Hay un sendero. Juntá palos y pasto seco para el fuego.'), 7500);
@@ -1020,12 +1125,21 @@ $('start').onclick = () => {
 };
 
 let last = performance.now(), idleFrames = 0;
-THREE.DefaultLoadingManager.onLoad = () => { idleFrames = 0; };   // al terminar de cargar texturas, redibuja el fondo del menú
+// Pantalla de carga: el botón de empezar se habilita cuando bajaron texturas y modelos.
+let startLabel = $('start').textContent, loaded = false;
+$('start').disabled = true; $('start').textContent = 'Cargando…';
+THREE.DefaultLoadingManager.onProgress = (url, n, total) => { if (!loaded) { $('loadbar').firstChild.style.width = Math.round((n / total) * 100) + '%'; $('start').textContent = `Cargando ${Math.round((n / total) * 100)}%`; } };
+THREE.DefaultLoadingManager.onLoad = () => {
+  idleFrames = 0;
+  if (loaded) return;
+  loaded = true; $('start').disabled = false; $('start').textContent = startLabel; $('loadbar').hidden = true;
+};   // al terminar de cargar texturas, redibuja el fondo del menú
 addEventListener('resize', () => { idleFrames = 0; });
 function frame(now) {
   requestAnimationFrame(frame);
   const raw = (now - last) / 1000, dt = Math.min(0.05, raw);
   last = now;
+  if (game.dream) { dreamTick(dt); if (post) post.composer.render(); else renderer.render(scene, camera); return; }
   const live = game.running && !game.paused && !game.sleeping && !window.__freeze;
   if (live) { update(dt); if (raw < 0.5) adaptResolution(raw); }
   // En pausa, en el menú o con la pestaña oculta no se vuelve a dibujar: ahorra batería.
@@ -1039,10 +1153,12 @@ if (!params.has('nuevo') && loadGame()) {
   if (params.has('hora')) game.time = +params.get('hora');
   const h = Math.floor(game.time);
   $('ov-text').textContent = `Tenés una partida guardada: día ${game.dayN}, ${String(h).padStart(2, '0')}:${String(Math.floor((game.time - h) * 60)).padStart(2, '0')}.`;
-  $('start').textContent = 'Continuar';
-  $('newgame').hidden = false;
+  startLabel = 'Continuar'; if (loaded) $('start').textContent = startLabel;
+  $('newgame').hidden = false; dSel.disabled = true;
 }
 $('newgame').onclick = () => { clearSave(); location.reload(); };
+dSel.value = game.diffName;
+showLog();
 // Primer cuadro detrás del menú.
 player.pos.y = heightAt(player.pos.x, player.pos.z) + EYE;
 camera.position.copy(player.pos);

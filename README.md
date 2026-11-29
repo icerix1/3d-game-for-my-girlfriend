@@ -110,6 +110,25 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
 - La primera vez que se da cada situación aparece una pista corta (fogata,
   yesca, sed, heridas, fiebre, pendientes...). No se repiten.
 
+**Partida, opciones y dificultad**
+- Cada partida nueva arma un bosque distinto (otra laguna, otros senderos,
+  otro relieve). `?semilla=0` es el bosque original; `?semilla=N` fija uno.
+- En el menú, bajo "Opciones": dificultad (tranquila, normal, dura), gráficos,
+  volumen, sensibilidad al mirar y tamaño de botones en celular.
+- La dificultad cambia cuánto dura la leña, el frío de la noche, el hambre y
+  la sed, y cada cuánto pasan los sustos. Se elige al empezar la partida.
+- Pausa con P o el botón de pausa. El menú guarda las últimas partidas
+  terminadas y la mejor marca.
+
+**Más mundo**
+- Nueces al pie de los robles, raíces (mejor asadas) y nidos con huevos.
+- Rastros de quien estuvo antes: carpas, ropa colgada y troncos con una raya
+  tallada por día.
+- El amanecer tiene coro de pájaros y niebla; el mediodía es más limpio y el
+  atardecer dura más. Cerca del agua gotea, en los barrancos hay eco y bajo
+  los árboles cruje la madera.
+- Si dormís con la cordura baja, soñás.
+
 **Terror**
 - La cordura baja en la oscuridad. Con cordura baja aparecen pasos que copian
   los tuyos, ramas que se quiebran, golpes, susurros, respiración, silencios
@@ -147,7 +166,7 @@ cuando la niebla los tapa.
 
 ## Para probar rápido
 
-Parámetros en la URL: `?hora=23&cordura=20&palos=6` arranca de noche, con poca
+Parámetros en la URL: `?semilla=0&hora=23&cordura=20&palos=6` arranca de noche, con poca
 cordura y con palos; `?q=baja|media|alta` fuerza la calidad y
 `?clima=clear|overcast|rain|storm` el clima inicial. En la consola, `__game.mind.trigger(0, 'whisper')` dispara
 un evento (`snap`, `silence`, `follow`, `knock`, `flicker`, `firelie`,

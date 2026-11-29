@@ -7,7 +7,7 @@ import { createSky, createWaterMaterial } from './fx.js';
 export { WORLD, heightAt, waterDepth, lerp };
 
 export function createWorld(scene, tex, Q) {
-  const rng = mulberry32(1337);
+  const rng = mulberry32(1337 + WORLD.seed);
   const rand = (a, b) => a + rng() * (b - a);
   const S = WORLD.size;
   const shadows = Q.shadow > 0;
@@ -51,7 +51,7 @@ export function createWorld(scene, tex, Q) {
     placements.push({ x, z, y: heightAt(x, z) - 0.1, rot: rand(0, 6.28), s, sx: s * rand(0.85, 1.25), v, kind, sapling,
       tx: rand(-tilt, tilt), tz: rand(-tilt, tilt), tint: [t[0] * c, t[1] * rand(0.9, 1.1), t[2] * c] });
   }
-  const forest = createForest(scene, tex, Q, placements, mulberry32(4242), VT.kinds);   // azar propio: así los objetos caen igual en toda calidad
+  const forest = createForest(scene, tex, Q, placements, mulberry32(4242 + WORLD.seed), VT.kinds);   // azar propio: así los objetos caen igual en toda calidad
   for (const p of placements) addSolid(p.x, p.z, forest.variants[p.v].radius * p.sx);
 
   // ---------- Terreno: tierra y cubierta verde mezcladas, sombra bajo los árboles ----------
@@ -359,9 +359,29 @@ export function createWorld(scene, tex, Q) {
     m.scale.setScalar(rand(0.09, 0.13)); m.rotation.set(rand(0, 6), rand(0, 6), 0); m.castShadow = shadows;
     addItem('stone', m, p.x, p.z, { lift: 0.05 });
   }
+  // Nueces al pie de algunos robles, raíces comestibles y nidos con huevos.
+  const nutGeo = (() => { const nb = new Builder(); for (let i = 0; i < 6; i++) nb.add(new THREE.SphereGeometry(0.028, 6, 5), new THREE.Matrix4().makeTranslation(rand(-0.14, 0.14), 0.02, rand(-0.14, 0.14))); return nb.build(); })();
+  const nutMat = new THREE.MeshLambertMaterial({ color: 0x6a4a2c });
+  let nuts = 0;
+  for (const p of placements) {
+    if (p.kind !== 'oak' || p.sapling || nuts >= 38 || rng() > 0.12) continue;
+    const a = rand(0, 6.28), x = p.x + Math.cos(a) * 1.4, z = p.z + Math.sin(a) * 1.4;
+    if (!dry(x, z)) continue;
+    addItem('nut', new THREE.Mesh(nutGeo, nutMat), x, z, {}); nuts++;
+  }
+  const nestGeo = new Builder().add(new THREE.TorusGeometry(0.13, 0.045, 5, 10).rotateX(Math.PI / 2).translate(0, 0.04, 0)).build();
+  const eggGeo = new Builder().add(new THREE.SphereGeometry(0.035, 7, 6).scale(1.25, 1, 1).translate(-0.04, 0.07, 0)).add(new THREE.SphereGeometry(0.035, 7, 6).scale(1, 1, 1.25).translate(0.045, 0.07, 0.02)).build();
+  const eggMat = new THREE.MeshLambertMaterial({ color: 0xd8d2c0 });
+  for (let i = 0; i < 18; i++) {
+    const p = spot(far); if (!p) continue;
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(nestGeo, woodMat), new THREE.Mesh(eggGeo, eggMat));
+    addItem('nest', g, p.x, p.z, {});
+  }
   plant('tinder', grassGeometry(ATLAS.dry, 3), 90, 6, 1.5, {});
   plant('leaf', rosetteGeometry(ATLAS.bigleaf, 9, 0.7, 0.46, 0.25, 0.45), 80, 5, 1.0, { full: true, regrow: 0 });
   plant('herb', grassGeometry(ATLAS.herb, 3), 34, 1, 1.25, {});
+  plant('root', rosetteGeometry(ATLAS.fern, 5, 0.5, 0.26, 0.05, 0.75), 36, 2, 1.0, {});
 
   // Campamentos abandonados: una mochila, restos de fogata, y a veces una lata
   const canGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.11, 10, 1).rotateZ(Math.PI / 2);
@@ -372,6 +392,45 @@ export function createWorld(scene, tex, Q) {
   const ashMat = new THREE.MeshLambertMaterial({ color: 0x1a1512 });
   const logGeo = new THREE.CylinderGeometry(0.07, 0.085, 0.95, 6).rotateZ(Math.PI / 2);
   const camps = [];
+  // Rastros: carpa, soga con ropa, y troncos con rayas talladas (una por día).
+  const clothMat = [0x7a6a4a, 0x5a4038, 0x56604e].map((c) => new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide }));
+  const FULL = [0, 0, 1, 1];
+  const still = (m) => { m.updateMatrix(); m.matrixAutoUpdate = false; m.traverse((o) => { if (o !== m) { o.updateMatrix(); o.matrixAutoUpdate = false; } if (o.isMesh) o.castShadow = shadows; }); scene.add(m); return m; };
+  const tent = (x, z, rot, collapsed) => {
+    const b = new Builder(), y0 = collapsed ? 0.3 : 1.15, y1 = collapsed ? 0.85 : 1.15;
+    for (const sd of [-1, 1]) b.quad(new THREE.Vector3(0, (y0 + y1) / 4, sd * 0.45), new THREE.Vector3(1.1, (y1 - y0) / 4, 0), new THREE.Vector3(0, (y0 + y1) / 4, -sd * 0.45), FULL, new THREE.Vector3(0, 0.6, sd * 0.8));
+    const m = new THREE.Mesh(b.build(), clothMat[0]);
+    m.position.set(x, heightAt(x, z), z); m.rotation.y = rot;
+    still(m);
+  };
+  const clothesline = (x, z, rot) => {
+    const g = new THREE.Group(), b = new Builder();
+    for (const sd of [-1, 1]) b.add(new THREE.CylinderGeometry(0.03, 0.035, 1.6, 5).translate(sd * 1.2, 0.8, 0));
+    b.add(new THREE.CylinderGeometry(0.006, 0.006, 2.4, 4).rotateZ(Math.PI / 2).translate(0, 1.5, 0));
+    g.add(new THREE.Mesh(b.build(), woodMat));
+    [[-0.5, 1], [0.35, 2]].forEach(([px, mi]) => { const c = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 0.6), clothMat[mi]); c.position.set(px, 1.2, 0); c.rotation.y = 0.15 * mi; g.add(c); });
+    g.position.set(x, heightAt(x, z), z); g.rotation.y = rot;
+    still(g);
+  };
+  const tallyTex = (n) => {
+    const cv = document.createElement('canvas'); cv.width = 128; cv.height = 64;
+    const c = cv.getContext('2d'); c.strokeStyle = '#e6dcc0'; c.lineWidth = 3; c.lineCap = 'round';
+    for (let i = 0; i < n; i++) {
+      const gx = 10 + Math.floor(i / 5) * 38 + (i % 5) * 6, gy = 10 + (Math.floor(i / 15)) * 26;
+      c.beginPath();
+      if (i % 5 === 4) { c.moveTo(gx - 28, gy + 16); c.lineTo(gx - 2, gy + 2); } else { c.moveTo(gx + (i % 2), gy); c.lineTo(gx, gy + 18); }
+      c.stroke();
+    }
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+  };
+  const tallyPost = (x, z, n) => {
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 1.7, 8).translate(0, 0.85, 0), barkMat));
+    const mark = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.17), new THREE.MeshLambertMaterial({ map: tallyTex(n), transparent: true, alphaTest: 0.3 }));
+    mark.position.set(0, 1.25, 0.17); g.add(mark);
+    g.position.set(x, heightAt(x, z) - 0.05, z); g.rotation.y = Math.atan2(-x, -z) + rand(-0.6, 0.6);
+    still(g); addSolid(x, z, 0.22);
+  };
   const campAt = (x, z) => {
     camps.push({ x, z });
     const pack = new THREE.Mesh(packGeo, packMat);
@@ -389,7 +448,15 @@ export function createWorld(scene, tex, Q) {
   // Cuatro campamentos, siempre en los mismos lugares, siguiendo los recorridos: así la historia se puede encontrar.
   for (const [line, i, ox, oz] of [[PATHS[0], 7, 3, -2.5], [STREAM, 1, 6, -4], [PATHS[2], 14, -3.5, 2], [PATHS[1], 15, 3, 3]]) {
     const p = line.pts[i]; campAt(p.x + ox, p.z + oz);
+    const n = camps.length, cx = p.x + ox, cz = p.z + oz;
+    if (n === 1) tent(cx - 2.2, cz - 1.6, 0.6, false);
+    if (n === 2) { clothesline(cx + 2, cz + 2.2, 1.1); tallyPost(cx - 2.4, cz - 1, 5); }
+    if (n === 3) { tent(cx + 2.4, cz - 1.8, 2.2, true); tallyPost(cx - 2, cz + 2, 9); }
+    if (n === 4) { clothesline(cx - 2.4, cz + 1.5, 0.3); tallyPost(cx + 2.2, cz + 1.2, 14); }
   }
+
+  // Sobre el sendero largo también dejó marcas: cada vez más rayas cuanto más cerca de la ruta.
+  [[5, 2], [10, 4], [14, 7], [19, 11]].forEach(([i, n]) => { const p = PATHS[1].pts[i]; if (dry(p.x + 2.6, p.z + 1.5)) tallyPost(p.x + 2.6, p.z + 1.5, n); });
 
   // La ruta: una cinta de asfalto gastado con postes al costado.
   {
@@ -631,7 +698,7 @@ export function createWorld(scene, tex, Q) {
       const day = smooth(-0.22, 0.25, elev);
       world.day = day;
       sunDir.set(Math.cos(ang), elev, 0.35).normalize();
-      const dusk = Math.max(0, 1 - Math.abs(elev) * 4) * 0.75 * smooth(-0.2, 0, elev) * (1 - wx.cloud);
+      const dusk = Math.max(0, 1 - Math.abs(elev) * 2.6) * 0.8 * smooth(-0.2, 0, elev) * (1 - wx.cloud);
 
       // Una sola luz direccional: sol de día, luna de noche.
       const dim = 1 - wx.cloud * 0.82;
@@ -663,7 +730,7 @@ export function createWorld(scene, tex, Q) {
       scene.fog.color.copy(env.horizon).lerp(C.flash, wx.flash * 0.15);
       // Niebla: más densa de noche, al amanecer, con lluvia, y en calidades bajas (tapa el recorte).
       const dawn = Math.max(0, 1 - Math.abs(time - 6.8) / 2.6);
-      scene.fog.density = Math.max(lerp(0.045, 0.016, day) + dawn * 0.014 + wx.rain * 0.012, 2.3 / Q.view);
+      scene.fog.density = Math.max(lerp(0.045, 0.016, day) * (1 - 0.2 * smooth(0.6, 1, elev)) + dawn * 0.016 + wx.rain * 0.012, 2.3 / Q.view);
       env.fogRange = 2.3 / scene.fog.density;
 
       const su = sky.material.uniforms;
@@ -703,7 +770,7 @@ export function createWorld(scene, tex, Q) {
       let lightFire = null, ld = Infinity;
       for (const f of fires) {
         f.roofed = nearShelter(f.x, f.z, 3.6);
-        if (f.fuel > 0) f.fuel = Math.max(0, f.fuel - dt * (1 + (f.roofed ? 0 : wx.rain * 3)));
+        if (f.fuel > 0) f.fuel = Math.max(0, f.fuel - dt * (wx.burn || 1) * (1 + (f.roofed ? 0 : wx.rain * 3)));
         const d = Math.hypot(f.x - p.x, f.z - p.z);
         if (f.fake && d < 4.5) f.fake = false;
         const shown = f.fuel > 0 && !f.fake;

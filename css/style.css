@@ -181,3 +181,22 @@ button { font: inherit; color: inherit; cursor: pointer; }
   box-shadow: inset 3px 0 0 var(--moss); clip-path: var(--cut); animation: hint 11s forwards; }
 @keyframes hint { 0% { opacity: 0; } 5% { opacity: 1; } 88% { opacity: 1; } 100% { opacity: 0; } }
 @media (pointer: coarse) { #hint { bottom: auto; top: 46%; font-size: 14px; } }
+
+#quick, #actions { zoom: var(--btn, 1); }
+#opts { margin: 10px auto 4px; max-width: 330px; text-align: left; }
+#opts summary { cursor: pointer; text-align: center; font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--moss); padding: 6px; }
+#opts label { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 0; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+#opts label.mob-only { display: none; }
+#opts input[type=range] { flex: 0 0 150px; accent-color: var(--rust); }
+#opts select { margin-left: 0; }
+#opts select:disabled { opacity: .5; }
+#loadbar { width: 180px; height: 2px; margin: 10px auto 0; background: rgba(231,224,205,.15); }
+#loadbar i { display: block; height: 100%; width: 0; background: var(--rust); transition: width .2s; }
+.tag:disabled { opacity: .55; }
+#log { margin-top: 14px; font-size: 11px; letter-spacing: .06em; color: var(--dim); }
+#log b { display: block; letter-spacing: .22em; text-transform: uppercase; color: var(--moss); font-weight: 400; margin-bottom: 4px; }
+#log span { display: block; line-height: 1.6; }
+#log .best { color: var(--bone); margin-top: 3px; }
+@media (pointer: coarse) { #opts label.mob-only { display: flex; } #quick { gap: 8px; } }
+
+body.dreaming #hud, body.dreaming #quick, body.dreaming #actions, body.dreaming #msgs, body.dreaming #cross, body.dreaming #hint { visibility: hidden; }

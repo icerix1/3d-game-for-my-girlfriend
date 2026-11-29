@@ -8,7 +8,7 @@ export class Mind {
   constructor(game) {
     this.g = game;
     this.next = 18;
-    this.followT = 0;
+    this.followT = 0; this.ambT = 30;
     this.last = '';
   }
 
@@ -27,11 +27,17 @@ export class Mind {
 
   update(dt) {
     const s = this.g.stats.sanity;
+    // Ambiente del lugar, sin relación con la cordura: de tanto en tanto gotea o cruje algo, lejos.
+    if ((this.ambT -= dt) <= 0) {
+      this.ambT = rnd(35, 80);
+      const k = this.g.place(), far = this.behind(rnd(14, 22), 3.1);
+      if (k === 'water') this.g.audio.drip(far); else if (k === 'wood' && Math.random() < 0.6) this.g.audio.creak(far);
+    }
     if (this.followT > 0) this.followT -= dt;
     if (s >= 70) return;
     this.next -= dt;
     if (this.next > 0) return;
-    this.next = (10 + (s / 70) * 38) * rnd(0.6, 1.4);
+    this.next = (10 + (s / 70) * 38) * rnd(0.6, 1.4) * (this.g.diff ? this.g.diff.scare : 1);
     this.trigger(s);
   }
 
@@ -66,6 +72,11 @@ export class Mind {
       }],
       // Jurarías que tenías un palo más.
       ['stash', 42, () => { if (g.surv.inv.palo >= 4) g.surv.inv.palo--; else a.snap(this.behind(rnd(6, 10))); }],
+      // Depende de dónde estés: eco en un barranco, gotas junto al agua, un tronco que cruje.
+      ['place', 66, () => {
+        const k = g.place();
+        if (k === 'gully') a.echoSnap(this.behind(rnd(8, 14), 1.2)); else if (k === 'water') a.drip(this.behind(rnd(3, 6), 1.2)); else a.creak(this.behind(rnd(7, 12), 1.4));
+      }],
       ['breath', 30, () => a.breath(this.behind(1.2, 0.5))],
     ];
     let pool = events.filter((e) => s < e[1] && e[0] !== this.last);

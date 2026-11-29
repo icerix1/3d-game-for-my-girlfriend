@@ -23,7 +23,8 @@ class XLoop {
 
 export class GameAudio {
   // hrtf: paneo 3D completo; si es false usa uno más simple y mucho más liviano para el procesador.
-  constructor(hrtf = true) { this.hrtf = hrtf; this.ctx = null; this.buf = {}; this.silenceUntil = 0; this.heartT = 0; this.birdT = 5; this.owlT = 30; this.pantT = 0; this.loops = []; }
+  setVolume(v) { this.volume = v; if (this.master) this.master.gain.value = 0.9 * v; }
+  constructor(hrtf = true) { this.volume = 1; this.hrtf = hrtf; this.ctx = null; this.buf = {}; this.silenceUntil = 0; this.heartT = 0; this.birdT = 5; this.owlT = 30; this.pantT = 0; this.loops = []; }
 
   start() {
     if (this.ctx) { this.ctx.resume(); return; }
@@ -32,7 +33,7 @@ export class GameAudio {
     const c = this.ctx = new AC();
     const comp = c.createDynamicsCompressor();
     this.master = c.createGain();
-    this.master.gain.value = 0.9;
+    this.master.gain.value = 0.9 * this.volume;
     this.master.connect(comp).connect(c.destination);
     this.analyser = c.createAnalyser();
     this.master.connect(this.analyser);
@@ -260,6 +261,28 @@ export class GameAudio {
     src.connect(bp).connect(g).connect(p);
     src.start(); src.stop(t + 0.2);
   }
+  // Sonidos que dependen de dónde estás: eco en el barranco, gotas cerca del agua, madera que cruje.
+  echoSnap(pos) {
+    if (!this.ctx) return;
+    [[0, 1], [0.3, 0.45], [0.66, 0.2]].forEach(([d, g]) => setTimeout(() => { if (!this._play(['twig1', 'twig2'], { pos, gain: 4 * g, rate: 0.9, life: 3 })) this._burst({ dest: this._at(pos, 2), dur: 0.06, type: 'highpass', freq: 1800, gain: 1.4 * g, attack: 0.001 }); }, d * 1000));
+  }
+  drip(pos) {
+    if (!this.ctx) return;
+    const c = this.ctx, p = this._at(pos, 3);
+    for (const off of [0, 0.19 + Math.random() * 0.3]) {
+      const t = c.currentTime + off, o = c.createOscillator(), g = c.createGain(), f = rnd(700, 1100);
+      o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 0.55, t + 0.07);
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.9, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+      o.connect(g).connect(p); o.start(t); o.stop(t + 0.14);
+    }
+  }
+  creak(pos) {
+    if (!this.ctx) return;
+    const c = this.ctx, p = this._at(pos, 4), t = c.currentTime, o = c.createOscillator(), g = c.createGain(), bp = this._filter('bandpass', 520, 4);
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(58, t); o.frequency.linearRampToValueAtTime(86, t + 0.7); o.frequency.linearRampToValueAtTime(52, t + 1.5);
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(2.2, t + 0.35); g.gain.linearRampToValueAtTime(1.2, t + 0.9); g.gain.linearRampToValueAtTime(0.0001, t + 1.6);
+    o.connect(bp).connect(g).connect(p); o.start(t); o.stop(t + 1.7);
+  }
   silence(seconds) { if (this.ctx) this.silenceUntil = this.ctx.currentTime + seconds; }
 
   _heart(vol) {
@@ -327,7 +350,7 @@ export class GameAudio {
     }
 
     if (s.day > 0.6 && !quiet && s.rain < 0.3) {
-      this.birdT -= dt;
+      this.birdT -= dt * (1 + Math.max(0, 1 - Math.abs((s.hour || 12) - 6.8) / 1.7) * 4);   // al amanecer cantan mucho más
       if (this.birdT <= 0) {
         const a = Math.random() * 6.28, r = rnd(12, 30);
         this._bird({ x: pos.x + Math.cos(a) * r, y: pos.y + 7, z: pos.z + Math.sin(a) * r });

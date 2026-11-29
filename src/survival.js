@@ -7,6 +7,7 @@ export const ITEMS = {
   palo: { name: 'Palos', w: 0.4 }, lena: { name: 'Leña', w: 2 }, yesca: { name: 'Yesca', w: 0.1 },
   hoja: { name: 'Hojas', w: 0.1 }, hierba: { name: 'Hierbas', w: 0.1 }, pila: { name: 'Pilas', w: 0.1 },
   piedra: { name: 'Piedras', w: 0.5 }, antorcha: { name: 'Antorchas', w: 0.5 },
+  nuez: { name: 'Nueces', w: 0.05 }, raiz: { name: 'Raíces', w: 0.2 }, raizC: { name: 'Raíces asadas', w: 0.2 }, huevo: { name: 'Huevos', w: 0.1 }, huevoC: { name: 'Huevos asados', w: 0.1 },
   pescado: { name: 'Pescado crudo', w: 0.4 }, pescadoC: { name: 'Pescado asado', w: 0.4 }, hongo: { name: 'Hongos', w: 0.05 }, hongoC: { name: 'Hongos asados', w: 0.05 },
 };
 export const PARTS = ['Brazo izq.', 'Brazo der.', 'Pierna izq.', 'Pierna der.'];
@@ -16,7 +17,7 @@ export class Survival {
   constructor(msg) {
     this.msg = msg;
     this.stats = { health: 100, hunger: 70, thirst: 60, energy: 80, warmth: 60, sanity: 85, stamina: 100 };
-    this.inv = { palo: 0, lena: 0, yesca: 0, hoja: 0, hierba: 0, pila: 0, piedra: 0, antorcha: 0, pescado: 0, pescadoC: 0, hongo: 0, hongoC: 0 };
+    this.inv = { palo: 0, lena: 0, yesca: 0, hoja: 0, hierba: 0, pila: 0, piedra: 0, antorcha: 0, pescado: 0, pescadoC: 0, hongo: 0, hongoC: 0, nuez: 0, raiz: 0, raizC: 0, huevo: 0, huevoC: 0 };
     this.tools = { filo: false, lanza: false };
     this.chill = 0;             // resfrío por dormir a la intemperie: da fiebre hasta que descansás bien
     this.toxicMush = 0;         // cuántos de los hongos que llevás son de los malos (no se nota a simple vista)
@@ -123,8 +124,9 @@ export class Survival {
     let dh = 0;
     const lose = (rate, cause) => { dh -= rate; if (rate > 0.1) this.cause = cause; };
 
-    s.hunger = clamp(s.hunger - (0.14 + (this.parasites > 0 ? 0.2 : 0)) * dt);
-    s.thirst = clamp(s.thirst - (0.2 + (this.fever ? 0.1 : 0)) * dt);
+    const need = c.need || 1;   // dificultad
+    s.hunger = clamp(s.hunger - (0.14 * need + (this.parasites > 0 ? 0.2 : 0)) * dt);
+    s.thirst = clamp(s.thirst - (0.2 * need + (this.fever ? 0.1 : 0)) * dt);
     const load = this.weight() / MAX_W;
     s.energy = clamp(s.energy - (c.moving ? (c.sprint ? 0.3 : 0.13) * (1 + (1 - c.day) * 0.45) : 0.08) * (1 + load * 0.5) * dt);
 
@@ -141,7 +143,7 @@ export class Survival {
     if (rained && this.can === 'vacia' && (this.rainFill += dt * c.rain) > 30) { this.can = 'limpia'; this.rainFill = 0; this.msg('La lata se llenó con agua de lluvia.'); }
 
     // Temperatura
-    let ambient = lerp(11, 70, c.day) - c.cloud * 8 - this.wet * 28 - (c.wading ? 15 : 0) + (c.sheltered ? (c.walled ? 22 : 8) : 0);
+    let ambient = lerp(11 + (c.cold || 0), 70, c.day) - c.cloud * 8 - this.wet * 28 - (c.wading ? 15 : 0) + (c.sheltered ? (c.walled ? 22 : 8) : 0);
     if (c.byFire) ambient = Math.max(ambient, 95 - this.wet * 12);
     s.warmth = clamp(s.warmth + (ambient - s.warmth) * 0.03 * dt);
 
