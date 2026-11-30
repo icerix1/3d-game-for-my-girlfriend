@@ -129,6 +129,31 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
   los árboles cruje la madera.
 - Si dormís con la cordura baja, soñás.
 
+**Interfaz**
+- En pantalla solo queda lo urgente: un medidor aparece cuando está crítico,
+  y los bordes se tiñen de rojo con poca salud o de azul con frío.
+- El reloj (C, o su botón) levanta la muñeca y muestra hora, objetivo y todos
+  los medidores por unos segundos. La opción "Medidores siempre a la vista"
+  vuelve a la interfaz clásica.
+- Una sola libreta (I) con pestañas: Cuerpo, Mochila, Mapa, Notas y Diario.
+- Subtítulos opcionales que describen cada sonido y de dónde viene.
+
+**Animales y comida**
+- Conejos y perdices: no atacan, huyen. Te dejan acercar si vas despacio.
+  Se cazan con la lanza (K) o con una trampa de lazo (hay que alejarse).
+- Manadas de ciervos, ranas de noche junto al agua, pájaros que se callan
+  antes de la tormenta.
+- La carne y el pescado frescos se echan a perder; ahumados (U) no.
+
+**Más supervivencia**
+- Las noches se enfrían con los días; algunas mañanas hay niebla cerrada.
+- Poncho de hojas (8 hojas) y una manta que hay en la cabaña.
+- Brasas en la lata (Z): encienden una fogata sin yesca y sin fallar.
+- Señal de humo (Y, 4 hojas en una fogata): de día, sin lluvia y mejor desde
+  un claro, pueden verte. Es otra forma de terminar la partida.
+- Una cabaña derrumbada (da techo) y una torre de vigilancia (revela el mapa).
+- El diario se escribe solo con lo que te va pasando.
+
 **Terror**
 - La cordura baja en la oscuridad. Con cordura baja aparecen pasos que copian
   los tuyos, ramas que se quiebran, golpes, susurros, respiración, silencios
@@ -182,7 +207,8 @@ un evento (`snap`, `silence`, `follow`, `knock`, `flicker`, `firelie`,
 - `src/weather.js`: clima y relámpagos.
 - `src/survival.js`: necesidades, mochila, heridas, enfermedades, panel del cuerpo.
 - `src/hands.js`: brazos en primera persona (modelo de mano con esqueleto).
-- `src/fauna.js`: pájaros, ciervo y ojos en la oscuridad.
+- `src/fauna.js`: pájaros, ciervos y ojos en la oscuridad.
+- `src/prey.js`: conejos y perdices que se pueden cazar.
 - `src/textures.js`: carga de texturas y del atlas de vegetación (fotos de hojas reales).
 - `src/quality.js`: niveles de calidad.
 - `src/audio.js`: sonido grabado y sintetizado, posicional.

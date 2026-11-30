@@ -53,7 +53,19 @@ export function createFauna(scene, audio) {
     b.userData = { l, r, v: new THREE.Vector3(), life: 0, ph: Math.random() * 6 };
     scene.add(b); birds.push(b);
   }
-  const deer = makeDeer();
+  // Una manada chica: un macho, una hembra y una cría que se mueven juntos.
+  const deer = new THREE.Group();
+  {
+    const legs = [];
+    let head = null;
+    [[0, 0, 1], [1.9, 1.3, 0.86], [-1.4, 2.1, 0.62]].forEach(([x, z, sc], i) => {
+      const d = makeDeer(); d.visible = true; d.position.set(x, 0, z); d.scale.setScalar(sc); d.rotation.y = i * 0.5;
+      legs.push(...d.userData.legs); if (!head) head = d.userData.head;
+      if (i) d.userData.head.children.forEach((c, k) => { if (k > 0 && k % 3 !== 0) c.visible = false; });   // sin cuernos
+      deer.add(d);
+    });
+    deer.userData = { legs, head }; deer.visible = false;
+  }
   scene.add(deer);
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0xcfe8a0, fog: false });
   const eyes = new THREE.Group();

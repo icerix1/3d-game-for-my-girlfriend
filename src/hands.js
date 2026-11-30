@@ -309,6 +309,7 @@ export function createHands(camera, Q, tex, ATLAS) {
     nut: { kind: 'cup', mesh: group(...[0, 1, 2].map((i) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.011, 7, 6), lam({ color: 0x6a4a2c })); m.position.set(i * 0.02 - 0.02, 0, (i % 2) * 0.016); return m; })) },
     egg: { kind: 'cup', mesh: group((() => { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 9, 7).scale(0.02, 0.016, 0.016), lam({ color: 0xd8d2c0 })); return m; })()) },
     root: { kind: 'grip', r: 0.012, mesh: group(cyl(0.006, 0.014, 0.16, 0.04, lam({ color: 0x8a6a4a })), cyl(0.003, 0.006, 0.08, 0.15, lam({ color: 0x8a6a4a }))) },
+    meat: { kind: 'grip', r: 0.02, mesh: group((() => { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 9, 7).scale(0.07, 0.026, 0.04), lam({ color: 0x8a4a40 })); m.position.x = 0.03; return m; })()) },
     berry: { kind: 'cup', mesh: group(...[0, 1, 2, 3].map((i) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.0095, 8, 6), lam({ color: 0xa8182c })); m.position.set((i % 2) * 0.019 - 0.009, 0, (i >> 1) * 0.018 - 0.009); return m; })) },
     mushroom: { kind: 'cup', mesh: group(new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.008, 0.04, 6).rotateZ(1.2), lam({ color: 0xd8cdb4 })),
       (() => { const c = new THREE.Mesh(new THREE.SphereGeometry(0.022, 9, 5, 0, 6.29, 0, 1.5).scale(1, 0.6, 1).rotateZ(1.2), lam({ color: 0x8a5a32 })); c.position.set(-0.02, 0.008, 0); return c; })()) },

@@ -283,6 +283,16 @@ export class GameAudio {
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(2.2, t + 0.35); g.gain.linearRampToValueAtTime(1.2, t + 0.9); g.gain.linearRampToValueAtTime(0.0001, t + 1.6);
     o.connect(bp).connect(g).connect(p); o.start(t); o.stop(t + 1.7);
   }
+  frog(pos) {
+    if (!this.ctx) return;
+    const c = this.ctx, p = this._at(pos, 3);
+    for (const off of [0, 0.32]) {
+      const t = c.currentTime + off, o = c.createOscillator(), am = c.createOscillator(), ag = c.createGain(), g = c.createGain();
+      o.type = 'square'; o.frequency.value = rnd(150, 210); am.frequency.value = 34; am.connect(ag.gain); ag.gain.value = 0.5;
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.5, t + 0.03); g.gain.linearRampToValueAtTime(0.0001, t + 0.22);
+      o.connect(ag).connect(this._filter('lowpass', 900, 1)).connect(g).connect(p); o.start(t); am.start(t); o.stop(t + 0.25); am.stop(t + 0.25);
+    }
+  }
   silence(seconds) { if (this.ctx) this.silenceUntil = this.ctx.currentTime + seconds; }
 
   _heart(vol) {
@@ -350,7 +360,7 @@ export class GameAudio {
     }
 
     if (s.day > 0.6 && !quiet && s.rain < 0.3) {
-      this.birdT -= dt * (1 + Math.max(0, 1 - Math.abs((s.hour || 12) - 6.8) / 1.7) * 4);   // al amanecer cantan mucho más
+      this.birdT -= dt * (1 + Math.max(0, 1 - Math.abs((s.hour || 12) - 6.8) / 1.7) * 4) * (1 - (s.cloud || 0) * 0.85);   // y se callan cuando se viene la tormenta   // al amanecer cantan mucho más
       if (this.birdT <= 0) {
         const a = Math.random() * 6.28, r = rnd(12, 30);
         this._bird({ x: pos.x + Math.cos(a) * r, y: pos.y + 7, z: pos.z + Math.sin(a) * r });

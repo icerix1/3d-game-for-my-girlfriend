@@ -31,7 +31,7 @@ export class Mind {
     if ((this.ambT -= dt) <= 0) {
       this.ambT = rnd(35, 80);
       const k = this.g.place(), far = this.behind(rnd(14, 22), 3.1);
-      if (k === 'water') this.g.audio.drip(far); else if (k === 'wood' && Math.random() < 0.6) this.g.audio.creak(far);
+      if (k === 'water') { if (this.g.world.day < 0.3) this.g.audio.frog(far); else this.g.audio.drip(far); } else if (k === 'wood' && Math.random() < 0.6) this.g.audio.creak(far);
     }
     if (this.followT > 0) this.followT -= dt;
     if (s >= 70) return;

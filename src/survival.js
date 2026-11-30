@@ -8,17 +8,21 @@ export const ITEMS = {
   hoja: { name: 'Hojas', w: 0.1 }, hierba: { name: 'Hierbas', w: 0.1 }, pila: { name: 'Pilas', w: 0.1 },
   piedra: { name: 'Piedras', w: 0.5 }, antorcha: { name: 'Antorchas', w: 0.5 },
   nuez: { name: 'Nueces', w: 0.05 }, raiz: { name: 'Raíces', w: 0.2 }, raizC: { name: 'Raíces asadas', w: 0.2 }, huevo: { name: 'Huevos', w: 0.1 }, huevoC: { name: 'Huevos asados', w: 0.1 },
+  carne: { name: 'Carne cruda', w: 0.5 }, carneC: { name: 'Carne asada', w: 0.5 }, ahumado: { name: 'Ahumado', w: 0.3 },
   pescado: { name: 'Pescado crudo', w: 0.4 }, pescadoC: { name: 'Pescado asado', w: 0.4 }, hongo: { name: 'Hongos', w: 0.05 }, hongoC: { name: 'Hongos asados', w: 0.05 },
 };
 export const PARTS = ['Brazo izq.', 'Brazo der.', 'Pierna izq.', 'Pierna der.'];
 const MAX_W = 10;
+const SPOIL = { carne: 1500, pescado: 1500, carneC: 2600, pescadoC: 2600, huevo: 3200 };
 
 export class Survival {
   constructor(msg) {
     this.msg = msg;
     this.stats = { health: 100, hunger: 70, thirst: 60, energy: 80, warmth: 60, sanity: 85, stamina: 100 };
-    this.inv = { palo: 0, lena: 0, yesca: 0, hoja: 0, hierba: 0, pila: 0, piedra: 0, antorcha: 0, pescado: 0, pescadoC: 0, hongo: 0, hongoC: 0, nuez: 0, raiz: 0, raizC: 0, huevo: 0, huevoC: 0 };
-    this.tools = { filo: false, lanza: false };
+    this.inv = { palo: 0, lena: 0, yesca: 0, hoja: 0, hierba: 0, pila: 0, piedra: 0, antorcha: 0, pescado: 0, pescadoC: 0, hongo: 0, hongoC: 0, nuez: 0, raiz: 0, raizC: 0, huevo: 0, huevoC: 0, carne: 0, carneC: 0, ahumado: 0 };
+    this.tools = { filo: false, lanza: false, poncho: false, manta: false };
+    this.fresh = {};            // cuánto le queda a cada comida fresca antes de echarse a perder
+    this.ember = 0;             // brasas en la lata: segundos que les quedan
     this.chill = 0;             // resfrío por dormir a la intemperie: da fiebre hasta que descansás bien
     this.toxicMush = 0;         // cuántos de los hongos que llevás son de los malos (no se nota a simple vista)
     this.can = null;            // null | 'vacia' | 'sucia' | 'limpia'
@@ -84,12 +88,12 @@ export class Survival {
   // Guardado: todo lo que hace falta para retomar la partida.
   save() {
     return { stats: { ...this.stats }, inv: { ...this.inv }, tools: { ...this.tools }, can: this.can, wounds: this.wounds, poison: this.poison, parasites: this.parasites,
-      poisonIn: this.poisonIn || 0, parasiteIn: this.parasiteIn || 0, wet: this.wet, toxicMush: this.toxicMush, chill: this.chill };
+      poisonIn: this.poisonIn || 0, parasiteIn: this.parasiteIn || 0, wet: this.wet, toxicMush: this.toxicMush, chill: this.chill, fresh: this.fresh, ember: this.ember };
   }
   load(d) {
     Object.assign(this.stats, d.stats); Object.assign(this.inv, d.inv); Object.assign(this.tools, d.tools);
     this.can = d.can; this.wounds = d.wounds || []; this.poison = d.poison; this.parasites = d.parasites;
-    this.poisonIn = d.poisonIn; this.parasiteIn = d.parasiteIn; this.wet = d.wet; this.toxicMush = d.toxicMush || 0; this.chill = d.chill || 0; this.dirty = true;
+    this.poisonIn = d.poisonIn; this.parasiteIn = d.parasiteIn; this.wet = d.wet; this.toxicMush = d.toxicMush || 0; this.chill = d.chill || 0; this.fresh = d.fresh || {}; this.ember = d.ember || 0; this.dirty = true;
   }
   // Dormir baja la fiebre y limpia el estómago.
   // good = dormiste seco y abrigado; solo así se va el resfrío.
@@ -137,13 +141,13 @@ export class Survival {
 
     // Mojarse y secarse
     const rained = c.rain > 0.1 && !c.sheltered;
-    if (rained) this.wet = Math.min(1, this.wet + c.rain * 0.03 * dt);
+    if (rained) this.wet = Math.min(1, this.wet + c.rain * 0.03 * dt * (this.tools.poncho ? 0.45 : 1));
     else this.wet = Math.max(0, this.wet - (c.byFire ? 0.04 : 0.006) * dt);
     if (c.wading) this.wet = Math.max(this.wet, 0.6);
     if (rained && this.can === 'vacia' && (this.rainFill += dt * c.rain) > 30) { this.can = 'limpia'; this.rainFill = 0; this.msg('La lata se llenó con agua de lluvia.'); }
 
     // Temperatura
-    let ambient = lerp(11 + (c.cold || 0), 70, c.day) - c.cloud * 8 - this.wet * 28 - (c.wading ? 15 : 0) + (c.sheltered ? (c.walled ? 22 : 8) : 0);
+    let ambient = lerp(11 + (c.cold || 0), 70, c.day) - c.cloud * 8 - this.wet * 28 - (c.wading ? 15 : 0) + (c.sheltered ? (c.walled ? 22 : 8) : 0) + (this.tools.poncho ? 9 : 0) + (this.tools.manta ? 6 : 0);
     if (c.byFire) ambient = Math.max(ambient, 95 - this.wet * 12);
     s.warmth = clamp(s.warmth + (ambient - s.warmth) * 0.03 * dt);
 
@@ -176,6 +180,13 @@ export class Survival {
       this.msg('Se te da vuelta el estómago. Eso que comiste no era bueno.');
     }
     if (this.parasiteIn > 0 && (this.parasiteIn -= dt) <= 0) { this.parasites = 110; this.msg('Te retuerce la panza. El agua sin hervir te cayó mal.'); }
+    // Lo fresco se echa a perder: carne y pescado crudos en un día, asados en casi dos. Lo ahumado no.
+    for (const k in SPOIL) {
+      if (this.inv[k] <= 0) { delete this.fresh[k]; continue; }
+      if (this.fresh[k] === undefined) this.fresh[k] = SPOIL[k];
+      if ((this.fresh[k] -= dt) <= 0) { this.inv[k] = 0; delete this.fresh[k]; this.msg(ITEMS[k].name + ': se echó a perder. Ahumado hubiera durado.'); }
+    }
+    if (this.ember > 0 && (this.ember -= dt) <= 0) { this.ember = 0; if (this.can === 'brasas') { this.can = 'vacia'; this.msg('Las brasas de la lata se apagaron.'); } }
     if (this.chill > 0) { this.chill -= dt * 0.25; lose(0.05, 'la fiebre'); }
     if (this.poison > 0) { this.poison -= dt; lose(0.22, 'una intoxicación'); ds -= 0.1; }
     if (this.parasites > 0) this.parasites -= dt;

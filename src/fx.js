@@ -247,6 +247,8 @@ export function createFireFX(scene, tex, amount) {
     // Vaho al respirar con frío: sale delante de la cara.
     // Llama suelta en un punto (la punta de la antorcha).
     flame(p) { glow.spawn(0, p.x + r(0.03), p.y, p.z + r(0.03), r(0.15), 0.5 + Math.random() * 0.4, r(0.15), 0.22 + Math.random() * 0.2); if (Math.random() < 0.06) glow.spawn(1, p.x, p.y + 0.05, p.z, r(0.5), 0.8 + Math.random(), r(0.5), 0.7); },
+    // Humo espeso de hojas verdes: la señal de rescate.
+    signal(p) { for (let i = 0; i < 2; i++) smoke.spawn(2, p.x + r(0.3), p.y + 1 + Math.random(), p.z + r(0.3), r(0.3), 1.6 + Math.random(), r(0.3), 3.5 + Math.random() * 2); },
     breath(p, fwd) {
       for (let i = 0; i < 3; i++) smoke.spawn(3, p.x + fwd.x * 0.35 + r(0.05), p.y - 0.12, p.z + fwd.z * 0.35 + r(0.05), fwd.x * 0.5 + r(0.1), 0.12, fwd.z * 0.5 + r(0.1), 1.1 + Math.random() * 0.5);
     },

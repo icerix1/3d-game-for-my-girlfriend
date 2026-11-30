@@ -458,6 +458,40 @@ export function createWorld(scene, tex, Q) {
   // Sobre el sendero largo también dejó marcas: cada vez más rayas cuanto más cerca de la ruta.
   [[5, 2], [10, 4], [14, 7], [19, 11]].forEach(([i, n]) => { const p = PATHS[1].pts[i]; if (dry(p.x + 2.6, p.z + 1.5)) tallyPost(p.x + 2.6, p.z + 1.5, n); });
 
+  // Lugares únicos: una cabaña derrumbada (techo y un cajón) y una torre de vigilancia (desde arriba se ve todo).
+  const places = {};
+  {
+    const lone = (x, z) => dry(x, z) && Math.hypot(x, z) > 75 && pathDist(x, z, 9) >= 9 && density(x, z) < 0.75;
+    const c = spot(far, lone, 75), t = spot(far, (x, z) => lone(x, z) && (!c || Math.hypot(x - c.x, z - c.z) > 90), 75);
+    if (c) {
+      const g = new THREE.Group(), plank = new THREE.MeshLambertMaterial({ map: tex.bark.map, color: 0xb8a48a });
+      const wall = (w, x, z, ry, h = 2) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.14), plank); m.position.set(x, h / 2, z); m.rotation.y = ry; g.add(m); };
+      wall(3.2, 0, -1.5, 0); wall(3, -1.6, 0, Math.PI / 2); wall(1.6, 1.6, -0.7, Math.PI / 2, 1.4);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.1, 2.6), plank); roof.position.set(0, 1.95, -0.4); roof.rotation.x = 0.22; g.add(roof);
+      g.position.set(c.x, heightAt(c.x, c.z), c.z); g.rotation.y = rand(0, 6.28);
+      still(g);
+      for (let i = -3; i <= 3; i++) for (const [lx, lz] of [[i * 0.5, -1.5], [-1.6, i * 0.5]]) { const wx2 = c.x + lx * Math.cos(g.rotation.y) + lz * Math.sin(g.rotation.y), wz2 = c.z - lx * Math.sin(g.rotation.y) + lz * Math.cos(g.rotation.y); addSolid(wx2, wz2, 0.28); }
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.4, 0.45).translate(0, 0.2, 0), plank); crate.castShadow = shadows;
+      addItem('crate', crate, c.x, c.z, {});
+      places.cabin = c;
+    }
+    if (t) {
+      const b = new Builder(), H = 7.5;
+      for (const [px, pz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) b.add(new THREE.CylinderGeometry(0.09, 0.12, H, 6).translate(px, H / 2, pz));
+      b.add(new THREE.BoxGeometry(2.6, 0.12, 2.6).translate(0, H, 0));
+      for (const [px, pz, rw, rd] of [[0, -1.3, 2.6, 0.06], [0, 1.3, 2.6, 0.06], [-1.3, 0, 0.06, 2.6], [1.3, 0, 0.06, 2.6]]) b.add(new THREE.BoxGeometry(rw, 0.08, rd).translate(px, H + 0.9, pz));
+      for (let y = 0.4; y < H; y += 0.45) b.add(new THREE.CylinderGeometry(0.025, 0.025, 0.5, 4).rotateZ(Math.PI / 2).translate(0, y, 1.08));
+      for (const lx of [-0.25, 0.25]) b.add(new THREE.CylinderGeometry(0.03, 0.03, H, 4).translate(lx, H / 2, 1.08));
+      const m = new THREE.Mesh(b.build(), woodMat);
+      m.position.set(t.x, heightAt(t.x, t.z), t.z);
+      still(m);
+      for (const [px, pz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) addSolid(t.x + px, t.z + pz, 0.2);
+      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.01, 0.01), woodMat);
+      addItem('tower', foot, t.x, t.z + 1.4, {});
+      places.tower = t;
+    }
+  }
+
   // La ruta: una cinta de asfalto gastado con postes al costado.
   {
     // Se arma con muchos tramos cortos y varias franjas a lo ancho para que copie el relieve
@@ -600,7 +634,14 @@ export function createWorld(scene, tex, Q) {
   const rigs = [];
   function buildRig(type, x, z, n = 0, t = 0) {
     const g = new THREE.Group(), b = new Builder();
-    if (type === 'trap') {
+    if (type === 'snare') {
+      // Lazo: una vara doblada con un nudo corredizo a ras del suelo.
+      b.add(new THREE.CylinderGeometry(0.014, 0.02, 0.9, 5).rotateZ(0.5).translate(-0.2, 0.4, 0));
+      b.add(new THREE.TorusGeometry(0.11, 0.008, 4, 12).translate(0.02, 0.13, 0));
+      b.add(new THREE.CylinderGeometry(0.012, 0.012, 0.3, 4).translate(0.16, 0.12, 0));
+      g.add(new THREE.Mesh(b.build(), woodMat));
+      g.position.set(x, heightAt(x, z), z);
+    } else if (type === 'trap') {
       for (let i = 0; i < 10; i++) { const a = (i / 10) * 6.283; b.add(new THREE.CylinderGeometry(0.012, 0.012, 0.75, 4).rotateZ(Math.PI / 2 + 0.35 * Math.cos(a)).rotateY(0.35 * Math.sin(a)).translate(0, 0.2 + Math.sin(a) * 0.17, Math.cos(a) * 0.17)); }
       for (const x0 of [-0.3, 0, 0.3]) b.add(new THREE.TorusGeometry(0.2 - Math.abs(x0) * 0.15, 0.012, 4, 10).rotateY(Math.PI / 2).translate(x0, 0.2, 0));
       g.add(new THREE.Mesh(b.build(), woodMat));
@@ -619,7 +660,9 @@ export function createWorld(scene, tex, Q) {
     return r;
   }
 
-  const nearShelter = (x, z, r) => shelters.some((s) => Math.hypot(s.x - x, s.z - z) < r);
+  // La cabaña también da techo, pero no es un refugio tuyo: va aparte.
+  const roofs = places.cabin ? [{ x: places.cabin.x, z: places.cabin.z, fixed: true, bed: true, wall: true, group: new THREE.Group() }] : [];
+  const nearShelter = (x, z, r) => shelters.some((s) => Math.hypot(s.x - x, s.z - z) < r) || roofs.some((s) => Math.hypot(s.x - x, s.z - z) < r + 0.6);
 
   const cairns = [];
   function addCairn(x, z, mine = false) {
@@ -642,8 +685,8 @@ export function createWorld(scene, tex, Q) {
   const world = {
     items, fires, shelters, cairns, camps, day: 1, fireLight, buildFire, buildShelter, addCairn, env,
     sheltered: (p) => nearShelter(p.x, p.z, 1.7),
-    shelterAt: (p) => shelters.find((s) => Math.hypot(s.x - p.x, s.z - p.z) < 1.7) || null,
-    upgradeShelter, rigs, buildRig,
+    shelterAt: (p) => shelters.find((s) => Math.hypot(s.x - p.x, s.z - p.z) < 1.7) || roofs.find((s) => Math.hypot(s.x - p.x, s.z - p.z) < 2.3) || null,
+    upgradeShelter, rigs, buildRig, places, isClearing: (x, z) => density(x, z) < 0.4,
     // Distancia al asfalto (hasta 30 m).
     roadDist(p) { const h = lineDist(ROAD, p.x, p.z, 30); return h ? h.d : 30; },
     // Objetos en las celdas alrededor de un punto (para no recorrer los 600 del mapa).
@@ -732,7 +775,7 @@ export function createWorld(scene, tex, Q) {
       scene.fog.color.copy(env.horizon).lerp(C.flash, wx.flash * 0.15);
       // Niebla: más densa de noche, al amanecer, con lluvia, y en calidades bajas (tapa el recorte).
       const dawn = Math.max(0, 1 - Math.abs(time - 6.8) / 2.6);
-      scene.fog.density = Math.max(lerp(0.045, 0.016, day) * (1 - 0.2 * smooth(0.6, 1, elev)) + dawn * 0.016 + wx.rain * 0.012, 2.3 / Q.view);
+      scene.fog.density = Math.max(lerp(0.045, 0.016, day) * (1 - 0.2 * smooth(0.6, 1, elev)) + dawn * 0.016 * (1 + (wx.mist || 0) * 1.7) + wx.rain * 0.012, 2.3 / Q.view);
       env.fogRange = 2.3 / scene.fog.density;
 
       const su = sky.material.uniforms;
@@ -761,7 +804,8 @@ export function createWorld(scene, tex, Q) {
           }
         }
         for (const r of rigs) {
-          if (r.type === 'trap') { if (r.n < 2 && (r.t += slowT) > 110) { r.t = 0; r.n++; } }   // un pez cada unas 4 horas de juego
+          if (r.type === 'snare') { if (r.n < 1 && Math.hypot(r.x - p.x, r.z - p.z) > 18 && (r.t += slowT) > 150) { r.t = 0; r.n = 1; } }   // cae algo solo si no estás cerca
+          else if (r.type === 'trap') { if (r.n < 2 && (r.t += slowT) > 110) { r.t = 0; r.n++; } }   // un pez cada unas 4 horas de juego
           else if (wx.rain > 0.15 && r.n < 3 && (r.t += slowT * wx.rain) > 22) { r.t = 0; r.n++; }
         }
         for (const c of terrainChunks) c.m.visible = Math.hypot(c.x - p.x, c.z - p.z) < env.fogRange * 1.15 + c.r;
