@@ -446,7 +446,9 @@ export function createHands(camera, Q, tex, ATLAS) {
     brandTip(out) { return flame.localToWorld(out.set(-0.06, 0, 0)); },
     thrust() { thrustT = 0.3; },
     reach() { play([{ dyn: reachPose(null, 0), t: 0.4 }]); },
-    watch() { play([{ pose: 'watch', t: 3.8, move: 0.32, arc: 0.02 }]); },
+    // El reloj queda arriba hasta que se lo baja (lower) o empieza otra acción.
+    watch() { play([{ pose: 'watch', t: 600, move: 0.32, arc: 0.02 }]); },
+    lower() { if (seq[0] && seq[0].pose === 'watch') play([]); },
     // Agarrar algo del mundo: estirarse, cerrar los dedos, mirarlo un instante y guardarlo.
     take(name, world, cb) {
       const pr = PROPS[name], look = { pose: pr.pose || 'hold', t: 0.6, prop: name, arc: 0.035 }, stow = { pose: 'hide', t: 0.26, prop: name };

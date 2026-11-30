@@ -338,6 +338,8 @@ function lightFire(f) {
   });
 }
 
+function lowerWatch() { game.peekUntil = 0; document.body.classList.remove('peek'); hands.lower(); }
+
 function doAction(id) {
   if (game.sleeping || !game.running) return;
   if (id === 'pause') {
@@ -347,7 +349,14 @@ function doAction(id) {
   }
   if (id === 'book') return game.panel ? openPanel(null) : openTab(lastTab);
   if (id === 'diary') return togglePanel('diary');
-  if (id === 'watch') { game.peek = 4; document.body.classList.add('peek'); hands.watch(); return; }
+  if (id === 'watch') {
+    // El reloj es un interruptor: un toque lo levanta, otro lo baja. Si no, baja solo a los 7 segundos.
+    if (game.peekUntil) return lowerWatch();
+    game.peekUntil = performance.now() + 7000;
+    document.body.classList.add('peek'); hands.watch();
+    if (!game.hints.reloj2) { hintT = 0; hint('reloj2', 'El reloj muestra la hora y cómo estás. Tocalo otra vez para bajarlo; si no, baja solo.'); }
+    return;
+  }
   if (id === 'body') return togglePanel('body');
   if (id === 'notes') return togglePanel('notes');
   if (id === 'pack') return togglePanel('pack');
@@ -1074,7 +1083,7 @@ const GAUGES = [
   ['stamina', 'Aliento', '#aab4a0', '<path d="M13 18h10.500a3 3 0 1 0-3-3M13 22h15.500a3 3 0 1 1-3 3M13 26h6.500"/>'],
 ];
 $('gauges').innerHTML = GAUGES.map(([k, name, c, icon]) =>
-  `<div class="g" data-k="${k}" style="--c:${c}" title="${name}"><svg viewBox="0 0 44 44"><circle class="bg" cx="22" cy="22" r="19"/><circle class="val" cx="22" cy="22" r="19"/><g class="ic">${icon}</g></svg></div>`).join('');
+  `<div class="g" data-k="${k}" data-name="${name}" style="--c:${c}" title="${name}"><svg viewBox="0 0 44 44"><circle class="bg" cx="22" cy="22" r="19"/><circle class="val" cx="22" cy="22" r="19"/><g class="ic">${icon}</g></svg></div>`).join('');
 const gaugeEls = [...document.querySelectorAll('.g')].map((el) => ({ el, k: el.dataset.k, val: el.querySelector('.val') }));
 
 // Pistas: cada una aparece una sola vez, cuando la situación se da por primera vez.
@@ -1100,7 +1109,7 @@ function hints() {
   if (surv.wet > 0.4) hint('mojado', 'Mojado perdés calor rápido. Secate junto al fuego o bajo un refugio.');
   if (stats.sanity < 50) hint('cordura', 'La cordura baja en la oscuridad. Sube junto al fuego y con la luz del día.');
   if (game.notes.length && !game.panel) hint('notas', 'Las notas quedan en la libreta. Ahí también está el mapa, que se completa al caminar.');
-  if (game.alive > 400) hint('reloj', 'Mirá el reloj para ver la hora y cómo estás. En pantalla solo aparece lo urgente.');
+  if (game.alive > 150) hint('reloj', 'El reloj (el botón redondo con un reloj) muestra la hora y tus medidores: salud, hambre, sed, energía, calor, cordura y aliento.');
   if (surv.can) hint('lata', 'Con la lata: llenala en el agua, hervila en la fogata y tomá sin riesgo.');
   if (inv.hongo >= 1) hint('hongo', 'Los hongos con pintas claras son tóxicos, y asarlos no lo arregla.');
   if (game.steep) hint('pendiente', 'Las pendientes fuertes se bajan despacio. Corriendo, te caés.');
@@ -1147,7 +1156,7 @@ function hud(dt) {
   $('q-light').classList.toggle('weak', game.battery < 20);
   const hurtNow = surv.wounds.some((w) => !w.bandaged);
   $('q-book').classList.toggle('alert', hurtNow);
-  if (game.peek > 0 && (game.peek -= 0.2) <= 0) document.body.classList.remove('peek');
+  if (game.peekUntil && performance.now() > game.peekUntil) lowerWatch();
   // Sin medidores, el cuerpo avisa: bordes rojos con poca salud, azulados con frío.
   $('hurt').style.opacity = clamp((38 - stats.health) / 38, 0, 1).toFixed(2);
   $('cold').style.opacity = clamp((30 - stats.warmth) / 30, 0, 1).toFixed(2);

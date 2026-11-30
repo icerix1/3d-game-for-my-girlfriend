@@ -261,3 +261,11 @@ body.peek #gauges .g, body.classic #gauges .g { display: block; }
   #quick { flex-direction: column; gap: 9px; }
   #quick button { width: 50px; height: 50px; } #quick svg { inset: 13px; } #quick svg.ring { width: 50px; height: 50px; }
 }
+
+/* Con el reloj levantado, cada medidor lleva su nombre. */
+body.peek #gauges, body.classic #gauges { gap: 6px 10px; }
+body.peek #gauges .g, body.classic #gauges .g { margin-bottom: 13px; }
+body.peek .g::after, body.classic .g::after { content: attr(data-name); position: absolute; left: 50%; top: 100%; transform: translateX(-50%); margin-top: 1px;
+  font: 600 9px var(--label); letter-spacing: .06em; text-transform: uppercase; color: var(--bone); white-space: nowrap; }
+body.peek #q-watch { background: radial-gradient(circle at 35% 30%, #c9a86a, #6d5326); }
+body.peek #q-watch svg:not(.ring) { stroke: var(--ink); }
