@@ -245,6 +245,14 @@ export function createHands(camera, Q, tex, ATLAS) {
   };
   const R = buildArm(-1, M), L = buildArm(1, M);
   camera.add(R.arm, L.arm);
+  // Reloj en la muñeca izquierda, sobre la manga.
+  {
+    const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.041, 0.041, 0.02, 14, 1, true).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x2a211a, side: THREE.DoubleSide }));
+    const face = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.007, 16), new THREE.MeshLambertMaterial({ color: 0x8a8d90 }));
+    const dial = new THREE.Mesh(new THREE.CircleGeometry(0.016, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xd8d2bc, fog: false }));
+    strap.position.z = 0.04; face.position.set(0, 0.04, 0.04); dial.position.set(0, 0.0441, 0.04);
+    L.arm.add(strap, face, dial);
+  }
   const lam = (o) => new THREE.MeshLambertMaterial(o);
 
   // Linterna: va atravesada en el puño derecho y sale por el lado del meñique.
@@ -331,6 +339,8 @@ export function createHands(camera, Q, tex, ATLAS) {
     palmup: { p: V(0.15, -0.3, -0.44), q: euler(-0.35, 0.1, 2.9), curl: [0.4, 0.45, 0.3], spread: 0.3, thumb: [0.6, 0.2, 0.2] },
     // mano a la boca: dedos hacia arriba, palma hacia la cara, antebrazo que sube desde abajo
     mouthup: { p: V(0.08, -0.2, -0.28), q: frame(V(-0.94, -0.2, -0.02), V(0.2, -0.95, 0.1)), curl: [0.4, 0.45, 0.3], spread: 0.3, thumb: [0.6, 0.2, 0.2] },
+    // mirar el reloj: el antebrazo cruza por delante, con el dorso de la muñeca hacia la cara
+    watch: { p: V(0.03, -0.2, -0.36), q: frame(V(0.45, 0.25, -0.8), V(0.8, -0.3, 0.45)), curl: [0.7, 0.8, 0.5], spread: 0, thumb: [0.3, 0.5, 0.3] },
     reach: { p: V(0.13, -0.3, -0.52), q: euler(0.2, 0.15, -0.25), curl: [0.45, 0.5, 0.35], spread: 0.7, thumb: [0.7, 0.25, 0.3] },
     fist: { p: V(0.17, -0.31, -0.45), q: euler(0.98, 0, -0.22), curl: FIST, spread: 0, thumb: THUMB },
   };
@@ -435,6 +445,7 @@ export function createHands(camera, Q, tex, ATLAS) {
     brandTip(out) { return flame.localToWorld(out.set(-0.06, 0, 0)); },
     thrust() { thrustT = 0.3; },
     reach() { play([{ dyn: reachPose(null, 0), t: 0.4 }]); },
+    watch() { play([{ pose: 'watch', t: 3.8, move: 0.32, arc: 0.02 }]); },
     // Agarrar algo del mundo: estirarse, cerrar los dedos, mirarlo un instante y guardarlo.
     take(name, world, cb) {
       const pr = PROPS[name], look = { pose: pr.pose || 'hold', t: 0.6, prop: name, arc: 0.035 }, stow = { pose: 'hide', t: 0.26, prop: name };

@@ -102,7 +102,7 @@ function msg(text) {
 
 // ---------- Estado ----------
 // ---------- Opciones (se recuerdan en el dispositivo) y dificultad (se elige al empezar la partida) ----------
-const opts = { vol: 1, sens: 1, btn: 1 };
+const opts = { vol: 1, sens: 1, btn: 1, classic: false, caps: false };
 try { Object.assign(opts, JSON.parse(localStorage.getItem('nadie-mas-opts')) || {}); } catch { /* valores por defecto */ }
 const DIFFS = {
   tranquila: { burn: 0.7, cold: 8, need: 0.8, scare: 1.5 },
@@ -133,7 +133,7 @@ game.place = () => {
   return 'wood';
 };
 const mind = game.mind = new Mind(game);
-window.__game = game; game.hands = hands;
+window.__game = game; game.hands = hands; game.do = (id) => doAction(id);
 game.step = (n) => { for (let i = 0; i < n && game.running; i++) update(0.05); idleFrames = 0; };   // para pruebas
 
 const { player, stats } = game;
@@ -147,7 +147,7 @@ let breathT = 2, waterT = 0, water = null, leechWarn = 0;
 const keys = new Set();
 const input = { x: 0, y: 0 };
 let locked = false, everLocked = false, dragging = false;
-const KEYMAP = { KeyP: 'pause', KeyI: 'pack', KeyM: 'map', KeyK: 'k', KeyX: 'brand', KeyN: 'notes', KeyE: 'use', KeyG: 'alt', KeyH: 'boil', KeyQ: 'fire', KeyT: 'shelter', KeyR: 'sleep', KeyF: 'light', KeyB: 'body', KeyV: 'sip' };
+const KEYMAP = { KeyP: 'pause', KeyC: 'watch', KeyI: 'book', KeyJ: 'diary', KeyM: 'map', KeyK: 'k', KeyX: 'brand', KeyN: 'notes', KeyE: 'use', KeyG: 'alt', KeyH: 'boil', KeyQ: 'fire', KeyT: 'shelter', KeyR: 'sleep', KeyF: 'light', KeyB: 'body', KeyV: 'sip' };
 
 addEventListener('keydown', (e) => {
   keys.add(e.code);
@@ -268,6 +268,7 @@ function renderActions() {
   acts.forEach(([id, label, key], i) => {
     const b = document.createElement('button');
     b.className = i === 0 && id === 'use' ? 'act main' : 'act';
+    b.style.setProperty('--i', i);
     const k = document.createElement('span'); k.className = 'k'; k.textContent = key;
     const l = document.createElement('span'); l.textContent = label;
     b.append(k, l);
@@ -309,6 +310,9 @@ function doAction(id) {
     if (locked && document.exitPointerLock) document.exitPointerLock();   // soltar el mouse para poder usar el menú
     return setPaused(true);
   }
+  if (id === 'book') return game.panel ? openPanel(null) : openTab(lastTab);
+  if (id === 'diary') return togglePanel('diary');
+  if (id === 'watch') { game.peek = 4; document.body.classList.add('peek'); hands.watch(); return; }
   if (id === 'body') return togglePanel('body');
   if (id === 'notes') return togglePanel('notes');
   if (id === 'pack') return togglePanel('pack');
@@ -472,10 +476,14 @@ let noteGlitch = false;
 let notePage = 0, noteTab = 'notas';
 
 // Paneles (cuerpo, libreta, mochila): uno abierto a la vez.
+// La libreta tiene cinco pestañas: cuerpo, mochila, mapa, notas y diario. `name` es la sección abierta.
+const SECTIONS = ['body', 'pack', 'notes', 'diary'];
+let lastTab = 'pack';
 function openPanel(name, arg) {
-  for (const id of ['body', 'notes', 'pack']) $(id).hidden = id !== name;
+  for (const id of SECTIONS) $(id).hidden = id !== name;
+  $('book').hidden = !name;
   game.panel = name; game.bodyOpen = !!name; game.notesOpen = name === 'notes';
-  if (name === 'body') surv.dirty = true;
+  if (name === 'body') drawBody();
   if (name === 'notes') {
     noteTab = (arg && arg.tab) || 'notas';
     notePage = arg && arg.page !== undefined ? arg.page : Math.max(0, game.notes.length - 1);
@@ -483,14 +491,22 @@ function openPanel(name, arg) {
     drawNotes();
   }
   if (name === 'pack') drawPack();
+  if (name === 'diary') drawDiary();
+  if (name) lastTab = name === 'notes' && noteTab === 'mapa' ? 'map' : name;
+  markTabs();
   if (name) { if (document.exitPointerLock && locked) document.exitPointerLock(); } else lockPointer();
 }
+function markTabs() {
+  const on = game.panel === 'notes' ? (noteTab === 'mapa' ? 'map' : 'notes') : game.panel;
+  for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('on', b.dataset.t === on);
+  $('tab-body').classList.toggle('alert', surv.wounds.some((w) => !w.bandaged));
+}
+const openTab = (t) => (t === 'map' ? openPanel('notes', { tab: 'mapa' }) : openPanel(t));
 const togglePanel = (name) => openPanel(game.panel === name ? null : name);
-const toggleBody = () => togglePanel('body');
+for (const b of document.querySelectorAll('#tabs button')) b.onclick = () => openTab(b.dataset.t);
 
 function drawNotes() {
   const n = game.notes.length, map = noteTab === 'mapa';
-  $('tab-notas').classList.toggle('on', !map); $('tab-mapa').classList.toggle('on', map);
   $('map').hidden = !map; $('note-text').hidden = map;
   let text = n ? game.notes[notePage] : 'Todavía no encontraste nada escrito.';
   if (n && noteGlitch) text = text.replace(ALT[notePage][0], ALT[notePage][1]);
@@ -505,13 +521,27 @@ function findNote() {
   game.notes.push(text);
   openPanel('notes', { page: game.notes.length - 1 });
 }
-$('notes-close').onclick = () => openPanel(null);
+$('book-close').onclick = () => openPanel(null);
 $('note-prev').onclick = () => { notePage = Math.max(0, notePage - 1); drawNotes(); };
 $('note-next').onclick = () => { notePage = Math.min(game.notes.length - 1, notePage + 1); drawNotes(); };
-$('tab-notas').onclick = () => { noteTab = 'notas'; drawNotes(); };
-$('tab-mapa').onclick = () => { noteTab = 'mapa'; drawNotes(); };
-$('body-close').onclick = () => openPanel(null);
-$('pack-close').onclick = () => openPanel(null);
+// ---------- Diario: lo va escribiendo el personaje ----------
+game.diary = [];
+function diary(text) {
+  const h = Math.floor(game.time);
+  game.diary.push(`Día ${game.dayN}, ${String(h).padStart(2, '0')} h. ${text}`);
+  if (game.diary.length > 40) game.diary.shift();
+}
+function drawDiary() {
+  const el = $('diary-text');
+  el.textContent = '';
+  if (!game.diary.length) { el.textContent = 'Todavía no escribiste nada.'; return; }
+  // Con la cabeza mal, entre tus líneas aparecen otras que no recordás haber escrito.
+  const odd = ['No estoy solo.', 'Las piedras no las puse yo.', 'Anoche alguien avivó el fuego.', 'Hoy me llamaron por mi nombre.'];
+  game.diary.slice(-14).forEach((line, i) => {
+    const p = document.createElement('p'); p.textContent = line; el.appendChild(p);
+    if (stats.sanity < 35 && i % 4 === 2) { const q = document.createElement('p'); q.className = 'odd'; q.textContent = odd[(i + game.dayN) % odd.length]; el.appendChild(q); }
+  });
+}
 function drawBody() {
   renderBody(surv, $('limbs'), (i) => { const r = surv.treat(i); if (r) msg(r); audio.pickup(); });
   $('body-info').textContent = bodySummary(surv);
@@ -972,10 +1002,11 @@ function hints() {
   if (inv.piedra >= 1) hint('piedra', 'Dos piedras hacen un filo. Con el filo se hacen la lanza y la trampa de peces.');
   if (game.time > 18.2 && !lit) hint('noche', 'Está por anochecer. Sin fuego la noche enfría, cansa mucho más y baja la cordura.');
   if (stats.thirst < 45) hint('sed', 'El agua de la laguna y del arroyo puede enfermarte. Con una lata se hierve en el fuego.');
-  if (surv.wounds.length) hint('herida', 'Estás herido. Abrí el cuerpo y tocá la herida para tratarla con una hoja.');
+  if (surv.wounds.length) hint('herida', 'Estás herido. En la libreta, pestaña Cuerpo, tocá la herida para tratarla con una hoja.');
   if (surv.wet > 0.4) hint('mojado', 'Mojado perdés calor rápido. Secate junto al fuego o bajo un refugio.');
   if (stats.sanity < 50) hint('cordura', 'La cordura baja en la oscuridad. Sube junto al fuego y con la luz del día.');
   if (game.notes.length && !game.panel) hint('notas', 'Las notas quedan en la libreta. Ahí también está el mapa, que se completa al caminar.');
+  if (game.alive > 400) hint('reloj', 'Mirá el reloj para ver la hora y cómo estás. En pantalla solo aparece lo urgente.');
   if (surv.can) hint('lata', 'Con la lata: llenala en el agua, hervila en la fogata y tomá sin riesgo.');
   if (inv.hongo >= 1) hint('hongo', 'Los hongos con pintas claras son tóxicos, y asarlos no lo arregla.');
   if (game.steep) hint('pendiente', 'Las pendientes fuertes se bajan despacio. Corriendo, te caés.');
@@ -1017,12 +1048,17 @@ function hud(dt) {
   $('batt').style.strokeDashoffset = (135.1 * (1 - game.battery / 100)).toFixed(1);
   $('q-light').classList.toggle('on', game.lightOn);
   $('q-light').classList.toggle('weak', game.battery < 20);
-  $('q-body').classList.toggle('alert', surv.wounds.some((w) => !w.bandaged));
+  const hurtNow = surv.wounds.some((w) => !w.bandaged);
+  $('q-book').classList.toggle('alert', hurtNow);
+  if (game.peek > 0 && (game.peek -= 0.2) <= 0) document.body.classList.remove('peek');
+  // Sin medidores, el cuerpo avisa: bordes rojos con poca salud, azulados con frío.
+  $('hurt').style.opacity = clamp((38 - stats.health) / 38, 0, 1).toFixed(2);
+  $('cold').style.opacity = clamp((30 - stats.warmth) / 30, 0, 1).toFixed(2);
   const nn = game.notes.length;
   $('goal').textContent = nn === 0 ? 'Alguien acampó acá antes. Buscá sus cosas.' : nn < NOTES.length ? `Notas ${nn} de ${NOTES.length}` : `La ruta: al final del sendero largo, hacia el ${ROAD_DIR}.`;
-  $('q-notes').dataset.n = nn || '';
+  $('q-book').dataset.n = nn || '';
   $('vignette').style.opacity = clamp((65 - stats.sanity) / 65, 0, 1).toFixed(2);
-  if (game.bodyOpen && surv.dirty) drawBody();
+  if (game.panel === 'body' && surv.dirty) { drawBody(); markTabs(); }
   const warn = (k, text) => {
     if (stats[k] < 25 && !warned[k]) { warned[k] = true; msg(text); }
     if (stats[k] > 45) warned[k] = false;
@@ -1064,7 +1100,7 @@ function die() {
   $('start').onclick = () => location.reload();
   $('overlay').hidden = false;
   clearSave();
-  for (const id of ['hud', 'actions', 'cross', 'quick', 'body', 'notes', 'pack', 'progress']) $(id).hidden = true;
+  for (const id of ['hud', 'actions', 'cross', 'quick', 'book', 'progress']) $(id).hidden = true;
 }
 
 function escape() {
@@ -1087,7 +1123,7 @@ function escape() {
   $('start').onclick = () => location.reload();
   $('overlay').hidden = false;
   clearSave();
-  for (const id of ['hud', 'actions', 'cross', 'quick', 'body', 'notes', 'pack', 'progress']) $(id).hidden = true;
+  for (const id of ['hud', 'actions', 'cross', 'quick', 'book', 'progress']) $(id).hidden = true;
 }
 
 function setPaused(p) {
@@ -1111,6 +1147,9 @@ const bind = (id, key, min, apply) => {
 bind('o-vol', 'vol', 0, () => audio.setVolume(opts.vol));
 bind('o-sens', 'sens', 0.3, () => {});
 bind('o-btn', 'btn', 0.8, () => document.documentElement.style.setProperty('--btn', opts.btn));
+const check = (id, key, apply) => { const el = $(id); el.checked = !!opts[key]; el.onchange = () => { opts[key] = el.checked; apply(); try { localStorage.setItem('nadie-mas-opts', JSON.stringify(opts)); } catch { /* nada */ } }; apply(); };
+check('o-classic', 'classic', () => document.body.classList.toggle('classic', opts.classic));
+check('o-caps', 'caps', () => {});
 const dSel = $('diff');
 dSel.onchange = () => { if (!game.running) { game.diffName = dSel.value; game.diff = DIFFS[dSel.value]; } };
 const qSel = $('quality');

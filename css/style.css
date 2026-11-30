@@ -200,3 +200,64 @@ button { font: inherit; color: inherit; cursor: pointer; }
 @media (pointer: coarse) { #opts label.mob-only { display: flex; } #quick { gap: 8px; } }
 
 body.dreaming #hud, body.dreaming #quick, body.dreaming #actions, body.dreaming #msgs, body.dreaming #cross, body.dreaming #hint { visibility: hidden; }
+
+/* ================= Interfaz nueva: papel, lápiz y cinta ================= */
+:root { --paper: #e2d8bf; --pencil: #2a2318; --tape: #d9c27a; }
+#hurt, #cold { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .6s; }
+#hurt { background: radial-gradient(ellipse at center, transparent 45%, rgba(120, 12, 8, .75) 100%); }
+#cold { background: radial-gradient(ellipse at center, transparent 50%, rgba(120, 160, 200, .5) 100%); }
+
+/* En pantalla: solo lo urgente. Con el reloj (o la opción clásica) aparece todo. */
+#hud { max-width: min(300px, 60vw); }
+#clock, #goal { opacity: 0; transition: opacity .35s; }
+#gauges .g { display: none; }
+#gauges .g.low { display: block; }
+body.peek #clock, body.peek #goal, body.classic #clock, body.classic #goal { opacity: 1; }
+body.peek #gauges .g, body.classic #gauges .g { display: block; }
+#status span { font-family: var(--note); font-style: italic; font-size: 13px; letter-spacing: 0; text-transform: none; padding: 2px 9px; background: var(--paper); color: #8c1c18;
+  border-left: 0; box-shadow: 0 1px 3px rgba(0,0,0,.5); transform: rotate(-1.2deg); }
+#status span:nth-child(even) { transform: rotate(.9deg); }
+
+/* Acciones: etiquetas de papel. La principal lleva cinta. */
+#actions { right: auto; left: 50%; bottom: auto; top: 57%; transform: translateX(-50%); align-items: center; gap: 6px; }
+.act { clip-path: none; min-height: 0; padding: 5px 13px 5px 6px; gap: 8px; background: var(--paper); color: var(--pencil); box-shadow: 0 2px 6px rgba(0,0,0,.55);
+  font-family: var(--note); font-style: italic; font-size: 15px; letter-spacing: 0; text-transform: none; transform: rotate(calc((var(--i) - 1) * .6deg)); opacity: .9; }
+.act .k { min-width: 22px; height: 22px; border-radius: 50%; background: transparent; border: 1.5px solid var(--pencil); color: var(--pencil); font: 700 11px var(--label); }
+.act.main { padding: 7px 16px 7px 8px; font-size: 17px; opacity: 1; background: var(--paper); box-shadow: 0 2px 8px rgba(0,0,0,.6), inset 0 3px 0 var(--tape); }
+.act.main .k { background: var(--pencil); color: var(--paper); border-color: var(--pencil); }
+
+/* Pista: tira de papel pegada con cinta */
+#hint { background: var(--paper); color: var(--pencil); clip-path: none; box-shadow: 0 3px 10px rgba(0,0,0,.6); font-style: italic; transform: translateX(-50%) rotate(-.5deg); padding-top: 14px; }
+#hint::before { content: ""; position: absolute; left: 50%; top: -7px; width: 64px; height: 16px; margin-left: -32px; background: var(--tape); opacity: .85; transform: rotate(-2deg); }
+#progress { font-family: var(--note); font-style: italic; font-size: 15px; letter-spacing: 0; text-transform: none; }
+#caps { position: fixed; left: 0; right: 0; bottom: max(14px, env(safe-area-inset-bottom)); text-align: center; pointer-events: none; font-family: var(--note); font-style: italic; font-size: 14px; color: var(--bone); text-shadow: 0 1px 3px #000; }
+#caps span { display: block; animation: msg 3.5s forwards; }
+
+/* Libreta */
+#book { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 14px; background: rgba(4, 6, 4, .72); overflow: auto; }
+#book .note { width: min(500px, 100%); transform: rotate(-.4deg); position: relative; padding-top: 16px; }
+#book .note::before { content: ""; position: absolute; left: 50%; top: -9px; width: 90px; height: 20px; margin-left: -45px; background: var(--tape); opacity: .9; transform: rotate(1.5deg); box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+#body, #pack, #notes, #diary { position: static; inset: auto; display: block; padding: 0; background: none; overflow: visible; min-height: 250px; }
+#tabs { flex-wrap: wrap; gap: 2px; margin-bottom: 14px; border-bottom: 1px solid rgba(42,35,24,.3); }
+#tabs button { font-size: 17px; padding: 2px 10px 4px; position: relative; }
+#tabs button.alert::after { content: ""; position: absolute; right: 2px; top: 2px; width: 7px; height: 7px; border-radius: 50%; background: #a8402c; }
+#pack #inv { justify-content: center; margin-bottom: 4px; }
+#pack #inv span { background: transparent; border: 1px solid rgba(42,35,24,.4); color: var(--pencil); font-family: var(--note); font-size: 13px; }
+#pack #inv span b { color: var(--pencil); }
+#pack #weight { margin: 6px auto 10px; background: rgba(42,35,24,.2); }
+#diary-text { text-align: left; font-family: var(--note); font-style: italic; font-size: 15px; line-height: 28px; max-height: 55vh; overflow: auto; margin-bottom: 12px; }
+#diary-text p { margin: 0; }
+#diary-text p.odd { color: #8c1c18; transform: rotate(-.8deg); padding-left: 14px; }
+#q-book::after { content: attr(data-n); position: absolute; left: -3px; top: -3px; min-width: 16px; font: 700 10px var(--label); padding: 2px 4px; border-radius: 8px; background: var(--rust); color: var(--ink); }
+#q-book[data-n=""]::after, #q-book:not([data-n])::after { display: none; }
+#opts input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--rust); }
+
+@media (pointer: coarse) {
+  /* Celular: la acción principal queda bajo el pulgar derecho; las demás se abren en arco hacia arriba. */
+  #actions { left: auto; top: auto; right: max(14px, env(safe-area-inset-right)); bottom: max(22px, env(safe-area-inset-bottom)); transform: none; flex-direction: column-reverse; align-items: flex-end; gap: 9px; }
+  .act { padding: 9px 15px; font-size: 15px; margin-right: calc(var(--i) * var(--i) * 7px); }
+  .act.main { min-width: 96px; min-height: 96px; border-radius: 50%; justify-content: center; text-align: center; padding: 10px; font-size: 16px; line-height: 1.15; white-space: normal; max-width: 112px;
+    box-shadow: 0 3px 10px rgba(0,0,0,.6), inset 0 0 0 3px var(--tape); margin-right: 0; }
+  #quick { flex-direction: column; gap: 9px; }
+  #quick button { width: 50px; height: 50px; } #quick svg { inset: 13px; } #quick svg.ring { width: 50px; height: 50px; }
+}
