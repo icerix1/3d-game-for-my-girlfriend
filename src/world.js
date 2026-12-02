@@ -546,6 +546,81 @@ export function createWorld(scene, tex, Q) {
       addItem('tower', foot, t.x, t.z + 1.4, {});
       places.tower = t;
     }
+
+    // Más lugares para explorar. Cada uno guarda algo y un papel que cuenta un pedazo de la historia.
+    const metal = new THREE.MeshLambertMaterial({ color: 0x5a3f30 }), dark = new THREE.MeshLambertMaterial({ color: 0x15171a }), board = new THREE.MeshLambertMaterial({ map: tex.bark.map, color: 0xa89678 });
+    const taken = () => Object.values(places);
+    const site = (min = 70) => spot(far, (x, z) => lone(x, z) && taken().every((q) => Math.hypot(x - q.x, z - q.z) > min), 60) || spot(far, (x, z) => dry(x, z) && Math.hypot(x, z) > 60 && taken().every((q) => Math.hypot(x - q.x, z - q.z) > 40), 60);
+    const put = (key, parts, p, rot, solids) => {
+      const g = new THREE.Group();
+      for (const [b, mat] of parts) g.add(new THREE.Mesh(b.build(), mat));
+      g.position.set(p.x, heightAt(p.x, p.z), p.z); g.rotation.y = rot;
+      still(g);
+      const cs = Math.cos(rot), sn = Math.sin(rot);
+      for (const [lx, lz, r] of solids) addSolid(p.x + lx * cs + lz * sn, p.z - lx * sn + lz * cs, r);
+      places[key] = p;
+      return (lx, lz) => ({ x: p.x + lx * cs + lz * sn, z: p.z - lx * sn + lz * cs });
+    };
+    const marker = (type, pos) => addItem(type, new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.01, 0.01), dark), pos.x, pos.z, {});
+    const box = (b, w, h, d, x, y, z, ry = 0, rz = 0) => b.add(new THREE.BoxGeometry(w, h, d), new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, ry, rz)).setPosition(x, y, z));
+    const post = (b, r, h, x, z, y0 = 0) => b.add(new THREE.CylinderGeometry(r, r * 1.15, h, 6).translate(x, y0 + h / 2, z));
+    let p;
+
+    // Camioneta abandonada, hundida de una rueda
+    if ((p = site())) {
+      const body = new Builder(), trim = new Builder();
+      box(body, 1.75, 0.55, 4.2, 0, 0.75, 0); box(body, 1.7, 0.75, 1.5, 0, 1.4, -0.55); box(body, 1.75, 0.35, 0.08, 0, 1.2, 2.06);
+      for (const sx of [-0.85, 0.85]) box(body, 0.07, 0.4, 1.9, sx, 1.22, 1.1);
+      box(trim, 1.5, 0.5, 0.05, 0, 1.45, -1.31); box(trim, 1.5, 0.5, 0.05, 0, 1.45, 0.21); for (const sx of [-0.86, 0.86]) box(trim, 0.04, 0.45, 1.1, sx, 1.45, -0.55);
+      for (const [wx, wz] of [[-0.85, -1.35], [0.85, -1.35], [-0.85, 1.35], [0.85, 1.35]]) trim.add(new THREE.CylinderGeometry(0.38, 0.38, 0.26, 12).rotateZ(Math.PI / 2).translate(wx, 0.38, wz));
+      const at = put('truck', [[body, metal], [trim, dark]], p, rand(0, 6.28), [[0, -1.4, 1], [0, 0, 1], [0, 1.4, 1]]);
+      marker('truck', at(1.5, -0.5));
+    }
+    // Aljibe de piedra: el único agua que no enferma
+    if ((p = site())) {
+      const st = new Builder(), wd = new Builder();
+      for (let i = 0; i < 12; i++) { const a2 = (i / 12) * 6.283; for (let k = 0; k < 3; k++) box(st, 0.42, 0.26, 0.3, Math.cos(a2 + k * 0.26) * 0.78, 0.13 + k * 0.25, Math.sin(a2 + k * 0.26) * 0.78, -a2 - k * 0.26 + Math.PI / 2); }
+      for (const sx of [-0.85, 0.85]) post(wd, 0.05, 1.9, sx, 0);
+      wd.add(new THREE.CylinderGeometry(0.06, 0.06, 1.9, 6).rotateZ(Math.PI / 2).translate(0, 1.85, 0));
+      box(wd, 2.1, 0.05, 0.9, 0, 2.05, 0.3, 0, 0); wd.add(new THREE.CylinderGeometry(0.13, 0.1, 0.24, 8).translate(0.2, 0.92, 0.75)); wd.add(new THREE.CylinderGeometry(0.008, 0.008, 0.95, 4).translate(0.2, 1.4, 0.55));
+      const at = put('well', [[st, rockMat], [wd, woodMat]], p, rand(0, 6.28), [[0, 0, 0.95]]);
+      marker('well', at(0, 1.25));
+    }
+    // Puesto de caza sobre postes
+    if ((p = site())) {
+      const wd = new Builder(), H = 2.7;
+      for (const [px, pz] of [[-0.8, -0.8], [0.8, -0.8], [-0.8, 0.8], [0.8, 0.8]]) post(wd, 0.07, H + 1.1, px, pz);
+      box(wd, 1.9, 0.08, 1.9, 0, H, 0); box(wd, 1.9, 0.6, 0.05, 0, H + 0.35, -0.93); for (const sx of [-0.93, 0.93]) box(wd, 0.05, 0.6, 1.9, sx, H + 0.35, 0);
+      box(wd, 2.2, 0.06, 2.2, 0, H + 1.15, 0, 0, 0.08);
+      for (let y = 0.35; y < H; y += 0.42) wd.add(new THREE.CylinderGeometry(0.022, 0.022, 0.5, 4).rotateZ(Math.PI / 2).translate(0, y, 1.0));
+      for (const lx of [-0.25, 0.25]) post(wd, 0.028, H, lx, 1.0);
+      const at = put('blind', [[wd, woodMat]], p, rand(0, 6.28), [[-0.8, -0.8, 0.18], [0.8, -0.8, 0.18], [-0.8, 0.8, 0.18], [0.8, 0.8, 0.18]]);
+      marker('blind', at(0, 1.5));
+    }
+    // Cuatro cruces: tres viejas y una con la tierra removida
+    if ((p = site())) {
+      const wd = new Builder(), earth = new Builder(), st = new Builder();
+      for (let i = 0; i < 4; i++) {
+        const x = -2.1 + i * 1.4, lean = rand(-0.12, 0.12);
+        wd.add(new THREE.CylinderGeometry(0.035, 0.04, 1.15, 5), new THREE.Matrix4().makeRotationZ(lean).setPosition(x, 0.55, -0.7));
+        wd.add(new THREE.CylinderGeometry(0.03, 0.03, 0.6, 5).rotateZ(Math.PI / 2), new THREE.Matrix4().makeRotationZ(lean).setPosition(x, 0.82, -0.7));
+        earth.add(new THREE.SphereGeometry(1, 8, 6).scale(0.42, i === 3 ? 0.22 : 0.12, 0.95).translate(x, 0.02, 0.25));
+        if (i < 3) for (let k = 0; k < 4; k++) box(st, 0.16, 0.1, 0.14, x + rand(-0.3, 0.3), 0.1, 0.25 + rand(-0.7, 0.7), rand(0, 3));
+      }
+      const at = put('graves', [[wd, woodMat], [earth, new THREE.MeshLambertMaterial({ color: 0x3a2c20 })], [st, rockMat]], p, rand(0, 6.28), []);
+      marker('graves', at(2.1, 1.0));
+    }
+    // Caseta de radio con antena
+    if ((p = site())) {
+      const wd = new Builder(), mt = new Builder(), dk = new Builder();
+      box(wd, 2.2, 2.1, 0.1, 0, 1.05, -1.1); for (const sx of [-1.1, 1.1]) box(wd, 0.1, 2.1, 2.2, sx, 1.05, 0);
+      box(wd, 0.7, 2.1, 0.1, -0.75, 1.05, 1.1); box(wd, 0.7, 2.1, 0.1, 0.75, 1.05, 1.1); box(wd, 0.8, 0.35, 0.1, 0, 1.93, 1.1);
+      box(wd, 2.6, 0.07, 2.7, 0, 2.2, 0, 0, 0.1); box(wd, 1.9, 0.06, 0.6, 0, 0.9, -0.75);
+      box(dk, 0.6, 0.32, 0.34, 0.2, 1.1, -0.78); box(dk, 0.75, 1.7, 0.03, 0, 0.9, 1.13);
+      post(mt, 0.035, 9.5, 1.5, -1.5); for (let y = 6; y < 9.4; y += 0.8) mt.add(new THREE.CylinderGeometry(0.012, 0.012, 1.5 - (y - 6) * 0.3, 4).rotateZ(Math.PI / 2).translate(1.5, y, -1.5));
+      const at = put('radio', [[wd, board], [mt, metal], [dk, dark]], p, rand(0, 6.28), [[-1.1, -0.8, 0.3], [-1.1, 0, 0.3], [-1.1, 0.8, 0.3], [1.1, -0.8, 0.3], [1.1, 0, 0.3], [1.1, 0.8, 0.3], [-0.6, -1.1, 0.3], [0.6, -1.1, 0.3], [-0.8, 1.1, 0.3], [0.8, 1.1, 0.3], [1.5, -1.5, 0.15]]);
+      marker('radio', at(0.2, -0.3));
+    }
   }
 
   // La ruta: una cinta de asfalto gastado con postes al costado.

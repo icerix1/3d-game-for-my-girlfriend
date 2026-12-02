@@ -25,7 +25,7 @@
   <div id="cross" hidden></div>
   <div id="msgs"></div>
   <div id="caps"></div>
-  <div id="hint" hidden></div>
+  <div id="hint" hidden><span></span><small class="pc">Enter para cerrar</small><small class="mob">Tocá para cerrar</small></div>
   <div id="progress" hidden><span></span><b><i></i></b></div>
 
   <!-- Lo que llevás a mano: linterna, libreta, reloj -->
@@ -58,7 +58,7 @@
   <div id="book" hidden>
     <div class="note">
       <div id="tabs">
-        <button id="tab-body" data-t="body">Cuerpo</button><button id="tab-pack" data-t="pack">Mochila</button><button id="tab-mapa" data-t="map">Mapa</button><button id="tab-notas" data-t="notes">Notas</button><button id="tab-diary" data-t="diary">Diario</button>
+        <button id="tab-body" data-t="body">Cuerpo</button><button id="tab-pack" data-t="pack">Mochila</button><button id="tab-mapa" data-t="map">Mapa</button><button id="tab-notas" data-t="notes">Papeles</button><button id="tab-diary" data-t="diary">Diario</button>
       </div>
       <section id="body" hidden>
         <div id="limbs"></div>
@@ -70,9 +70,10 @@
         <div id="pack-list"></div>
       </section>
       <section id="notes" hidden>
-        <p id="note-text"></p>
+        <div id="paper-list"></div>
+        <p id="note-text" hidden></p>
         <canvas id="map" width="640" height="640" hidden></canvas>
-        <div id="note-nav"><button id="note-prev" class="tag">Anterior</button><span id="note-count"></span><button id="note-next" class="tag">Siguiente</button></div>
+        <div id="note-nav" hidden><button id="note-prev" class="tag">Anterior</button><span id="note-count"></span><button id="note-next" class="tag">Siguiente</button><button id="note-back" class="tag">Lista</button></div>
       </section>
       <section id="diary" hidden><div id="diary-text"></div></section>
       <button id="book-close" class="tag">Cerrar</button>
@@ -90,7 +91,8 @@
         <li>Juntá <b>palos</b> y <b>pasto seco</b> (yesca) y tené una <b>fogata</b> lista antes de la noche.</li>
         <li>Comé <b>bayas</b> y <b>hongos</b>, pero mirá bien cuáles. Hervir el agua evita enfermarte.</li>
         <li>Tu estado se ve mirando el <b>reloj</b>; en pantalla solo aparece lo urgente.</li>
-        <li>En la <b>libreta</b> están el cuerpo (heridas), la mochila, el mapa, las notas y el diario.</li>
+        <li>En la <b>libreta</b> están el cuerpo (heridas), la mochila, el mapa, los papeles y el diario.</li>
+        <li>Hay lugares para explorar: una cabaña, una torre, una camioneta, un aljibe y más.</li>
         <li>En la oscuridad baja la <b>cordura</b>. No hay nadie más en el bosque.</li>
         <li>Alguien acampó acá antes. Sus <b>notas</b> dicen por dónde se sale.</li>
         <li class="pc">WASD moverse · Shift correr · E usar · F linterna · I libreta · C reloj · M mapa · R dormir</li>

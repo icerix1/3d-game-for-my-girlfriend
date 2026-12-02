@@ -247,7 +247,7 @@ const RAW = { carne: ['carne', 'meat'], pescado: ['pescado', 'fish'], huevo: ['h
 const rawFood = () => Object.keys(RAW).find((k) => inv[k] > 0) || null;
 const inPond = () => Math.hypot(player.pos.x - WORLD.pond.x, player.pos.z - WORLD.pond.z) < WORLD.pond.r + 1;
 const USE_LABEL = {
-  crate: 'Abrir el cajón', tower: 'Subir a la torre', stone: 'Agarrar piedra', nut: 'Juntar nueces', root: 'Arrancar raíz', nest: 'Sacar los huevos',
+  crate: 'Abrir el cajón', tower: 'Subir a la torre', truck: 'Revisar la camioneta', well: 'Sacar agua del aljibe', blind: 'Subir al puesto', graves: 'Mirar las cruces', radio: 'Revisar la caseta', stone: 'Agarrar piedra', nut: 'Juntar nueces', root: 'Arrancar raíz', nest: 'Sacar los huevos',
   stick: 'Agarrar palo', bush: 'Comer bayas', mushroom: 'Juntar hongos', tinder: 'Juntar pasto seco (yesca)',
   leaf: 'Cortar hojas', herb: 'Juntar hierba', can: 'Agarrar lata', pack: 'Revisar mochila', log: 'Juntar leña', water: 'Beber',
 };
@@ -479,8 +479,31 @@ function doAction(id) {
       startBusy('Abriendo el cajón…', 2.5, () => {
         it.alive = false; it.mesh.visible = false;
         surv.tools.manta = true; surv.add('pila', 2);
-        msg('Una manta apolillada y dos pilas. La manta abriga igual.'); diary('Encontré una cabaña caída. Adentro, una manta. Alguien vivió acá.');
+        msg('Una manta apolillada y dos pilas. La manta abriga igual.'); findDoc('cabin'); diary('Encontré una cabaña caída. Adentro, una manta. Alguien vivió acá.');
       });
+      break;
+    case 'truck':
+      if (game.docs.includes('truck')) { msg('Ya la revisaste. No queda nada.'); break; }
+      startBusy('Revisando la camioneta…', 3, () => { surv.add('pila'); if (!surv.can) surv.can = 'vacia'; else surv.add('yesca', 2); diary('Encontré una camioneta abandonada. Sin nafta. Se fue caminando.'); findDoc('truck'); });
+      break;
+    case 'well':
+      surv.drink(40, true); audio.drink(); hands.drink(null, at);
+      if (surv.can && surv.can !== 'limpia' && surv.can !== 'brasas') { surv.can = 'limpia'; msg('Llenaste la lata. Esta agua no hace falta hervirla.'); }
+      if (findDoc('well')) diary('Hay un aljibe con agua buena. Lo marco en el mapa.');
+      break;
+    case 'blind':
+      if (game.docs.includes('blind')) { msg('Desde acá arriba no se ve a nadie.'); break; }
+      startBusy('Subiendo al puesto…', 3, () => { if (!surv.tools.filo) surv.tools.filo = true; else surv.add('hierba', 2); stats.sanity = clamp(stats.sanity - 5); diary('Un puesto de caza. Quien lo usó dejó un cuchillo y una libreta que prefiero no releer.'); findDoc('blind'); });
+      break;
+    case 'graves':
+      if (game.docs.includes('graves')) { msg('No hay nada más que mirar. Mejor irse.'); break; }
+      startBusy('Leyendo la tabla…', 2.5, () => { stats.sanity = clamp(stats.sanity - 9); diary('Cuatro cruces. Una tumba abierta y vacía.'); findDoc('graves'); });
+      break;
+    case 'radio':
+      if (!game.docs.includes('radio')) { startBusy('Revisando la caseta…', 2.5, () => { diary('Hay una radio que anda. Le faltan pilas.'); findDoc('radio'); }); break; }
+      if (game.radio) { msg('Ya llamaste. Ahora hay que hacerse ver: humo, de día, en un claro.'); break; }
+      if (inv.pila < 1) { msg('La radio no enciende. Le faltan pilas.'); break; }
+      startBusy('Llamando por radio…', 5, () => { inv.pila--; game.radio = true; msg('Entre la estática, una voz. Dicen que van a mirar la zona. Que hagas humo.'); diary('Alguien contestó por la radio. Van a buscar. Tengo que hacer humo de día.'); });
       break;
     case 'tower':
       startBusy('Subiendo a la torre…', 4, () => {
@@ -555,7 +578,7 @@ function openPanel(name, arg) {
   if (name === 'body') drawBody();
   if (name === 'notes') {
     noteTab = (arg && arg.tab) || 'notas';
-    notePage = arg && arg.page !== undefined ? arg.page : Math.max(0, game.notes.length - 1);
+    reading = arg && arg.page !== undefined ? arg.page : null;   // sin página pedida se abre la lista
     noteGlitch = stats.sanity < 35 && !(arg && arg.page !== undefined) && Math.random() < 0.6;
     drawNotes();
   }
@@ -574,15 +597,52 @@ const openTab = (t) => (t === 'map' ? openPanel('notes', { tab: 'mapa' }) : open
 const togglePanel = (name) => openPanel(game.panel === name ? null : name);
 for (const b of document.querySelectorAll('#tabs button')) b.onclick = () => openTab(b.dataset.t);
 
+// Papeles encontrados en los lugares del mapa.
+const DOCS = {
+  cabin: ['Carta sin terminar', '"Si no vuelvo antes de la primera helada, no me busquen por el arroyo. Fui hacia la ruta. Dejo la manta para quien la necesite." No está firmada.'],
+  truck: ['Permiso en la guantera', 'Permiso de acampe, parcela 14. Titular: ilegible. Ingreso: hace tres semanas. Egreso: en blanco. Al dorso, a lápiz: "Nafta para volver no hay. Sigo a pie."'],
+  well: ['Cartel del aljibe', 'AGUA BUENA. NO TIRAR NADA. Más abajo, con otra letra y más reciente: "Es la única que no me enfermó."'],
+  blind: ['Libreta del puesto', '"Día 1: dos ciervos al amanecer. Día 2: nada. Día 3: alguien camina de noche alrededor del puesto. No contesta. Día 4: eran mis propias huellas. Bajé y las medí."'],
+  graves: ['Tabla junto a las cruces', 'Tres nombres borrados por la lluvia y una fecha de hace cuarenta años. La cuarta cruz no tiene nombre y la tierra está removida hace poco. Adentro no hay nada: alguien la cavó y no la usó.'],
+  radio: ['Planilla de la caseta', 'Frecuencias, horarios, y una última línea: "Si alguien lee esto: el equipo anda, le faltan pilas. Llamen. Yo no pude esperar."'],
+};
+game.docs = []; game.hintLog = [];
+let reading = null;   // índice del papel abierto, o null para ver la lista
+// Todo lo escrito que encontraste, en un solo lugar: sus notas, los papeles de cada lugar y las pistas que ya viste.
+function papers() {
+  const list = game.notes.map((t, i) => ({ kind: 'Nota', title: `Nota ${i + 1} de la mochila`, text: t, note: i }));
+  for (const id of game.docs) list.push({ kind: 'Papel', title: DOCS[id][0], text: DOCS[id][1] });
+  for (const h of game.hintLog) list.push({ kind: 'Pista', title: h.length > 46 ? h.slice(0, 44) + '…' : h, text: h });
+  return list;
+}
 function drawNotes() {
-  const n = game.notes.length, map = noteTab === 'mapa';
-  $('map').hidden = !map; $('note-text').hidden = map;
-  let text = n ? game.notes[notePage] : 'Todavía no encontraste nada escrito.';
-  if (n && noteGlitch) text = text.replace(ALT[notePage][0], ALT[notePage][1]);
+  const map = noteTab === 'mapa', list = papers(), open = !map && reading !== null && list[reading];
+  $('map').hidden = !map; $('paper-list').hidden = map || !!open; $('note-text').hidden = !open; $('note-nav').hidden = !open;
+  if (map) return drawMap();
+  if (!open) {
+    const box = $('paper-list');
+    box.textContent = '';
+    if (!list.length) { box.textContent = 'Todavía no encontraste nada escrito.'; return; }
+    let last = '';
+    list.forEach((pp, i) => {
+      if (pp.kind !== last) { last = pp.kind; const h = document.createElement('h3'); h.textContent = pp.kind === 'Nota' ? 'Notas de quien estuvo antes' : pp.kind === 'Papel' ? 'Papeles encontrados' : 'Pistas'; box.appendChild(h); }
+      const b = document.createElement('button'); b.className = 'paper'; b.textContent = pp.title;
+      b.onclick = () => { reading = i; drawNotes(); };
+      box.appendChild(b);
+    });
+    return;
+  }
+  let text = open.text;
+  if (open.note !== undefined && noteGlitch) text = text.replace(ALT[open.note][0], ALT[open.note][1]);
   $('note-text').textContent = text;
-  $('note-nav').hidden = map || n < 2;
-  $('note-count').textContent = `${notePage + 1} / ${n}`;
-  if (map) drawMap();
+  $('note-count').textContent = `${reading + 1} / ${list.length}`;
+}
+// Encontrar un papel lo abre en la libreta para leerlo; después queda guardado.
+function findDoc(id) {
+  if (game.docs.includes(id)) return false;
+  game.docs.push(id);
+  openPanel('notes', { page: game.notes.length + game.docs.length - 1 });
+  return true;
 }
 function findNote() {
   const text = NOTES[game.notes.length];
@@ -592,8 +652,11 @@ function findNote() {
   openPanel('notes', { page: game.notes.length - 1 });
 }
 $('book-close').onclick = () => openPanel(null);
-$('note-prev').onclick = () => { notePage = Math.max(0, notePage - 1); drawNotes(); };
-$('note-next').onclick = () => { notePage = Math.min(game.notes.length - 1, notePage + 1); drawNotes(); };
+$('note-prev').onclick = () => { reading = Math.max(0, reading - 1); drawNotes(); };
+$('note-next').onclick = () => { reading = Math.min(papers().length - 1, reading + 1); drawNotes(); };
+$('note-back').onclick = () => { reading = null; drawNotes(); };
+// Tocar fuera de la hoja cierra la libreta.
+$('book').addEventListener('click', (e) => { if (e.target === $('book')) openPanel(null); });
 // ---------- Diario: lo va escribiendo el personaje ----------
 game.diary = [];
 function diary(text) {
@@ -649,7 +712,7 @@ function drawMap() {
     g.fillStyle = '#7f9aa3'; g.beginPath(); g.arc(m(WORLD.pond.x), m(WORLD.pond.z), WORLD.pond.r * S * 0.9, 0, 6.3); g.fill();
     label('laguna', WORLD.pond.x - 14, WORLD.pond.z + 34);
   }
-  for (const [k, name] of [['cabin', 'cabaña'], ['tower', 'torre']]) {
+  for (const [k, name] of [['cabin', 'cabaña'], ['tower', 'torre'], ['truck', 'camioneta'], ['well', 'aljibe'], ['blind', 'puesto'], ['graves', 'cruces'], ['radio', 'radio']]) {
     const pl = world.places[k];
     if (!pl || !known(pl.x, pl.z)) continue;
     g.strokeStyle = '#3a2f20'; g.lineWidth = 2.5; g.strokeRect(m(pl.x) - 7, m(pl.z) - 7, 14, 14); label(name, pl.x + 7, pl.z + 4, 22);
@@ -761,7 +824,7 @@ function saveGame() {
     v: 1, seed: WORLD.seed, diff: game.diffName, time: game.time, dayN: game.dayN, alive: game.alive, pos: [player.pos.x, player.pos.z, player.yaw], battery: game.battery, brand: game.brand, notes: game.notes.length,
     surv: surv.save(), weather: [weather.kind, weather.left, weather.cloud, weather.rain, weather.wind],
     fires: world.fires.map((f) => [f.x, f.z, f.fuel]), shelters: world.shelters.map((sh) => [sh.x, sh.z, sh.yaw, sh.bed ? 1 : 0, sh.wall ? 1 : 0]),
-    rigs: world.rigs.map((r) => [r.type, r.x, r.z, r.n, Math.round(r.t)]), ghost: game.ghostMarks, hints: game.hints, diary: game.diary, fogDay: game.fogDay ? 1 : 0, firstFire: game.firstFire ? 1 : 0,
+    rigs: world.rigs.map((r) => [r.type, r.x, r.z, r.n, Math.round(r.t)]), ghost: game.ghostMarks, hints: game.hints, hintLog: game.hintLog, docs: game.docs, radio: game.radio ? 1 : 0, diary: game.diary, fogDay: game.fogDay ? 1 : 0, firstFire: game.firstFire ? 1 : 0,
     cairns: world.cairns.map((c) => [c.position.x, c.position.z, c.userData.mine ? 1 : 0]), ni: world.items.length, gone, empty, logs, seen: Array.from(seen).join(''),
   };
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch { /* sin almacenamiento: se juega sin guardar */ }
@@ -780,7 +843,7 @@ function loadGame() {
   for (const [x, z, fuel] of d.fires) world.buildFire(x, z).fuel = fuel;
   for (const [x, z, yaw, bed, wall] of d.shelters) { const sh = world.buildShelter(x, z, yaw); if (bed) world.upgradeShelter(sh, 'bed'); if (wall) world.upgradeShelter(sh, 'wall'); }
   for (const [type, x, z, n, t] of d.rigs || []) world.buildRig(type, x, z, n, t);
-  game.ghostMarks = d.ghost || []; game.hints = d.hints || {}; game.diary = d.diary || []; game.fogDay = !!d.fogDay; game.firstFire = !!d.firstFire;
+  game.ghostMarks = d.ghost || []; game.hints = d.hints || {}; game.hintLog = d.hintLog || []; game.docs = d.docs || []; game.radio = !!d.radio; game.diary = d.diary || []; game.fogDay = !!d.fogDay; game.firstFire = !!d.firstFire;
   for (const [x, z, mine] of d.cairns) world.addCairn(x, z, !!mine);
   // Si cambió la cantidad de objetos del mundo (versión nueva del juego), las listas viejas no sirven.
   if (d.ni !== world.items.length) { d.gone = []; d.empty = []; d.logs = []; }
@@ -1090,11 +1153,16 @@ const gaugeEls = [...document.querySelectorAll('.g')].map((el) => ({ el, k: el.d
 let hintT = 6;
 function hint(id, text) {
   if (game.hints[id] || hintT > 0) return;
-  game.hints[id] = 1; hintT = 11;
+  game.hints[id] = 1; hintT = 16;
+  game.hintLog.push(text);
   const el = $('hint');
-  el.textContent = text; el.hidden = false;
+  el.firstChild.textContent = text; el.hidden = false;
   el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
 }
+// Un toque (o Enter) saca el papel de la pantalla. Queda guardado en la libreta, pestaña Papeles.
+function dismissHint() { if ($('hint').hidden) return; $('hint').hidden = true; hintT = Math.min(hintT, 2.5); }
+$('hint').addEventListener('click', dismissHint);
+addEventListener('keydown', (e) => { if (e.code === 'Enter') dismissHint(); });
 function hints() {
   hintT -= 0.2;
   if (hintT > 0) return;
@@ -1108,7 +1176,7 @@ function hints() {
   if (surv.wounds.length) hint('herida', 'Estás herido. En la libreta, pestaña Cuerpo, tocá la herida para tratarla con una hoja.');
   if (surv.wet > 0.4) hint('mojado', 'Mojado perdés calor rápido. Secate junto al fuego o bajo un refugio.');
   if (stats.sanity < 50) hint('cordura', 'La cordura baja en la oscuridad. Sube junto al fuego y con la luz del día.');
-  if (game.notes.length && !game.panel) hint('notas', 'Las notas quedan en la libreta. Ahí también está el mapa, que se completa al caminar.');
+  if (game.notes.length && !game.panel) hint('notas', 'Todo lo escrito queda en la libreta, pestaña Papeles. El mapa se completa al caminar y marca los lugares que encontrás.');
   if (game.alive > 150) hint('reloj', 'El reloj (el botón redondo con un reloj) muestra la hora y tus medidores: salud, hambre, sed, energía, calor, cordura y aliento.');
   if (surv.can) hint('lata', 'Con la lata: llenala en el agua, hervila en la fogata y tomá sin riesgo.');
   if (inv.hongo >= 1) hint('hongo', 'Los hongos con pintas claras son tóxicos, y asarlos no lo arregla.');
@@ -1218,7 +1286,7 @@ function tickSignal(dt) {
     if ((f.signal -= dt) > 0) continue;
     f.signal = 0;
     const open = world.isClearing(f.x, f.z), ok = world.day > 0.6 && weather.rain < 0.2;
-    const chance = ok ? (open ? 0.42 : 0.12) + Math.min(0.2, game.dayN * 0.05) : 0;
+    const chance = ok ? (open ? 0.42 : 0.12) + Math.min(0.2, game.dayN * 0.05) + (game.radio ? 0.4 : 0) : 0;   // si avisaste por radio, están mirando
     if (Math.random() < chance) return rescued();
     msg(!ok ? 'De noche o con lluvia el humo no se ve.' : open ? 'Nadie vio el humo. Habrá que insistir.' : 'El humo se pierde entre las copas. Desde un claro se vería mejor.');
     diary('Hice humo para que me vean. Nadie vino.');

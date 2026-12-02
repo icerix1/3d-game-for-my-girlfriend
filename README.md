@@ -154,6 +154,20 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
 - Una cabaña derrumbada (da techo) y una torre de vigilancia (revela el mapa).
 - El diario se escribe solo con lo que te va pasando.
 
+**Lugares para explorar**
+- Además de la cabaña y la torre: una camioneta abandonada, un aljibe de
+  piedra (el único agua que no enferma), un puesto de caza, cuatro cruces y
+  una caseta de radio con antena. Aparecen en el mapa al encontrarlos.
+- Cada lugar guarda algo útil y un papel con un pedazo de la historia.
+- La radio funciona con una pila: si llamás, la señal de humo tiene muchas
+  más chances de que te vean.
+
+**Papeles**
+- Las pistas aparecen como un papel en pantalla: se cierran con un toque
+  (Enter en la compu).
+- La pestaña Papeles de la libreta guarda todo para releer: las notas de la
+  mochila, los papeles de cada lugar y las pistas que ya viste.
+
 **Terror**
 - La cordura baja en la oscuridad. Con cordura baja aparecen pasos que copian
   los tuyos, ramas que se quiebran, golpes, susurros, respiración, silencios

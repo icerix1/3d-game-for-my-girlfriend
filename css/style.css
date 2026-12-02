@@ -269,3 +269,18 @@ body.peek .g::after, body.classic .g::after { content: attr(data-name); position
   font: 600 9px var(--label); letter-spacing: .06em; text-transform: uppercase; color: var(--bone); white-space: nowrap; }
 body.peek #q-watch { background: radial-gradient(circle at 35% 30%, #c9a86a, #6d5326); }
 body.peek #q-watch svg:not(.ring) { stroke: var(--ink); }
+
+/* Papeles: los que aparecen en pantalla se cierran con un toque; todos quedan en la libreta. */
+#hint { pointer-events: auto; cursor: pointer; animation-duration: 16s; }
+#hint small { display: block; margin-top: 5px; font: 600 9px var(--label); font-style: normal; letter-spacing: .16em; text-transform: uppercase; opacity: .55; }
+#hint small.mob { display: none; }
+#paper-list { text-align: left; max-height: 55vh; overflow: auto; margin-bottom: 12px; font-family: var(--note); font-style: italic; }
+#paper-list h3 { font-family: var(--label); font-style: normal; font-size: 11px; letter-spacing: .22em; text-transform: uppercase; margin: 10px 0 4px; color: #6b5a3c; }
+.paper { display: block; width: 100%; text-align: left; padding: 6px 10px; margin: 3px 0; background: rgba(42,35,24,.06); border: 0; border-left: 2px solid rgba(42,35,24,.4); color: var(--pencil);
+  font-family: var(--note); font-style: italic; font-size: 15px; }
+.paper:hover, .paper:active { background: rgba(42,35,24,.14); }
+#note-nav .tag { padding: 6px 10px; }
+@media (pointer: coarse) { #hint small.pc { display: none; } #hint small.mob { display: block; } }
+#hint { z-index: 6; }
+#quick, #actions { z-index: 5; }
+#book, #overlay, #fade { z-index: 10; }
