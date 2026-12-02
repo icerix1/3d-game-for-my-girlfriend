@@ -284,3 +284,23 @@ body.peek #q-watch svg:not(.ring) { stroke: var(--ink); }
 #hint { z-index: 6; }
 #quick, #actions { z-index: 5; }
 #book, #overlay, #fade { z-index: 10; }
+
+/* ---------- Sensación: lo que juntás sube y se va; destello al prender, golpe al lastimarte ---------- */
+#pops { position: fixed; left: 50%; top: 56%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 3px; pointer-events: none; z-index: 4; }
+#pops span { font-family: var(--note); font-style: italic; font-size: 16px; color: var(--bone); text-shadow: 0 1px 3px #000, 0 0 8px rgba(0,0,0,.7); white-space: nowrap; animation: pop 1.5s ease-out forwards; }
+#pops span.big { font-size: 21px; font-style: normal; letter-spacing: .12em; text-transform: uppercase; color: #e9d9ae; }
+@keyframes pop { 0% { opacity: 0; transform: translateY(10px) scale(.9); } 12% { opacity: 1; transform: translateY(0) scale(1.06); } 22% { transform: translateY(-2px) scale(1); } 70% { opacity: 1; } 100% { opacity: 0; transform: translateY(-26px); } }
+#flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 3; }
+#flash.warm { background: radial-gradient(ellipse at 50% 72%, rgba(255,170,80,.42), rgba(255,120,40,.12) 45%, transparent 70%); animation: flash .9s ease-out; }
+#flash.pain { background: radial-gradient(ellipse at center, transparent 40%, rgba(150,20,10,.5)); animation: flash .5s ease-out; }
+@keyframes flash { 0% { opacity: 1; } 100% { opacity: 0; } }
+body.dreaming #pops, body.dreaming #flash, body.dreaming #compass { visibility: hidden; }
+/* Brújula: una cinta angosta arriba al centro */
+#compass { position: fixed; left: 50%; top: max(10px, env(safe-area-inset-top)); width: 240px; height: 30px; margin-left: -120px; pointer-events: none;
+  border-bottom: 1px solid rgba(232,222,196,.45); -webkit-mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent); mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent); }
+#compass i { position: absolute; left: 50%; bottom: -1px; width: 1px; height: 9px; background: var(--rust); }
+#compass span { position: absolute; left: 50%; top: 2px; font-family: var(--note); font-size: 16px; letter-spacing: .08em; color: var(--bone); text-shadow: 0 1px 3px #000; opacity: 0; will-change: transform; }
+#compass span.minor { font-size: 11px; top: 7px; color: rgba(232,222,196,.7); }
+#compass span.mark { font-size: 12px; font-style: italic; top: 13px; color: #e0a070; letter-spacing: 0; }
+#hud[hidden] ~ #compass { display: none; }
+@media (max-width: 700px) { #compass { top: max(64px, calc(env(safe-area-inset-top) + 54px)); } }

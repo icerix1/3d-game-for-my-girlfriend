@@ -564,7 +564,7 @@ export function createWorld(scene, tex, Q) {
     const marker = (type, pos) => addItem(type, new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.01, 0.01), dark), pos.x, pos.z, {});
     const box = (b, w, h, d, x, y, z, ry = 0, rz = 0) => b.add(new THREE.BoxGeometry(w, h, d), new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, ry, rz)).setPosition(x, y, z));
     const post = (b, r, h, x, z, y0 = 0) => b.add(new THREE.CylinderGeometry(r, r * 1.15, h, 6).translate(x, y0 + h / 2, z));
-    let p;
+    let p, lastTry = null;
 
     // Camioneta abandonada, hundida de una rueda
     if ((p = site())) {
@@ -620,6 +620,36 @@ export function createWorld(scene, tex, Q) {
       post(mt, 0.035, 9.5, 1.5, -1.5); for (let y = 6; y < 9.4; y += 0.8) mt.add(new THREE.CylinderGeometry(0.012, 0.012, 1.5 - (y - 6) * 0.3, 4).rotateZ(Math.PI / 2).translate(1.5, y, -1.5));
       const at = put('radio', [[wd, board], [mt, metal], [dk, dark]], p, rand(0, 6.28), [[-1.1, -0.8, 0.3], [-1.1, 0, 0.3], [-1.1, 0.8, 0.3], [1.1, -0.8, 0.3], [1.1, 0, 0.3], [1.1, 0.8, 0.3], [-0.6, -1.1, 0.3], [0.6, -1.1, 0.3], [-0.8, 1.1, 0.3], [0.8, 1.1, 0.3], [1.5, -1.5, 0.15]]);
       marker('radio', at(0.2, -0.3));
+    }
+    // Donde paró por última vez: a la vista de la ruta, fuera del sendero. Sin azar, para no mover lo demás.
+    {
+      const pts = PATHS[1].pts, n = pts.length;
+      let best = null;
+      for (const i of [n - 4, n - 5, n - 6, n - 3]) {
+        const a0 = pts[i - 1], b0 = pts[i], dx = b0.x - a0.x, dz = b0.z - a0.z, l = Math.hypot(dx, dz) || 1;
+        for (const off of [14, -14, 18, -18, 23, -23]) {
+          const c = { x: b0.x + (-dz / l) * off, z: b0.z + (dx / l) * off, rot: Math.atan2(dx, dz) };
+          const ok = dry(c.x, c.z) && !lineDist(ROAD, c.x, c.z, 10) && taken().every((q) => Math.hypot(c.x - q.x, c.z - q.z) > 18);
+          if (ok && !best) best = c;
+          if (!best && !ok && !lastTry) lastTry = c;
+        }
+      }
+      p = best || lastTry;
+      const wd = new Builder(), st = new Builder(), dk = new Builder(), cl = new Builder(), pg = new Builder();
+      // reparo bajo: dos horquetas, un travesaño y ramas apoyadas
+      post(wd, 0.045, 1.25, -1.1, -0.6); post(wd, 0.045, 1.25, 1.1, -0.6);
+      wd.add(new THREE.CylinderGeometry(0.04, 0.04, 2.5, 6).rotateZ(Math.PI / 2).translate(0, 1.22, -0.6));
+      for (let i = 0; i < 9; i++) wd.add(new THREE.CylinderGeometry(0.025, 0.03, 2.1, 5), new THREE.Matrix4().makeRotationX(-0.95).setPosition(-1 + i * 0.25, 0.62, -1.42));
+      // fogón frío
+      for (let i = 0; i < 8; i++) { const a2 = (i / 8) * 6.283; box(st, 0.24, 0.16, 0.2, Math.cos(a2) * 0.5, 0.07, 1.1 + Math.sin(a2) * 0.5, -a2); }
+      dk.add(new THREE.CylinderGeometry(0.4, 0.42, 0.04, 10).translate(0, 0.02, 1.1));
+      // las botas, una al lado de la otra, apuntando a la ruta
+      for (const bx of [1.25, 1.5]) { box(dk, 0.13, 0.26, 0.15, bx, 0.13, 0.42); box(dk, 0.13, 0.11, 0.32, bx, 0.055, 0.55); }
+      // la mochila vacía, caída, y la hoja bajo una piedra
+      box(cl, 0.5, 0.2, 0.62, -0.45, 0.1, -0.55, 0.4); box(cl, 0.34, 0.06, 0.3, -0.2, 0.03, -0.05, 0.9);
+      box(pg, 0.2, 0.012, 0.27, 0.35, 0.02, -0.5, 0.3); box(st, 0.14, 0.09, 0.12, 0.38, 0.06, -0.48, 0.7);
+      const at = put('last', [[wd, woodMat], [st, rockMat], [dk, dark], [cl, clothMat[0]], [pg, new THREE.MeshLambertMaterial({ color: 0xcfc6a8 })]], p, p.rot, [[-1.1, -0.6, 0.15], [1.1, -0.6, 0.15]]);
+      marker('last', at(0.35, -0.3));
     }
   }
 

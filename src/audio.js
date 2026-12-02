@@ -182,7 +182,46 @@ export class GameAudio {
     this._burst({ dest, dur: 0.07, type: 'bandpass', freq: rnd(2500, 4000), q: 0.7, gain: vol * 0.35, when: 0.02 });
   }
   stepAt(pos) { this.step(0.5, pos); }
-  pickup() { if (this.ctx) this._burst({ dur: 0.09, type: 'bandpass', freq: 1800, gain: 0.25 }); }
+  pickup() { if (this.ctx && this.ctx.currentTime - (this._grabT || -1) > 0.5) this._burst({ dur: 0.09, type: 'bandpass', freq: 1800, gain: 0.25 }); }
+  // Cada material suena distinto al guardarlo: madera seca, hojas, piedra, metal, comida.
+  grab(kind) {
+    if (!this.ctx) return;
+    this._grabT = this.ctx.currentTime;
+    const G = {
+      wood: [[0.05, 'bandpass', 520, 0.5], [0.12, 'lowpass', 260, 0.35, 0.03]],
+      leaf: [[0.16, 'highpass', 3200, 0.2], [0.1, 'bandpass', 5200, 0.14, 0.07]],
+      stone: [[0.035, 'bandpass', 2600, 0.5], [0.05, 'bandpass', 1400, 0.3, 0.02]],
+      metal: [[0.05, 'bandpass', 3400, 0.4], [0.2, 'bandpass', 4700, 0.13, 0.02]],
+      food: [[0.07, 'lowpass', 700, 0.4], [0.06, 'bandpass', 1500, 0.15, 0.04]],
+    }[kind] || [[0.09, 'bandpass', 1800, 0.25]];
+    for (const [dur, type, freq, gain, wait] of G) {
+      if (wait) setTimeout(() => this._burst({ dur, type, freq, gain }), wait * 1000);
+      else this._burst({ dur, type, freq, gain });
+    }
+  }
+  // Dos golpes y un ajuste: algo quedó armado.
+  craft() {
+    if (!this.ctx) return;
+    this._grabT = this.ctx.currentTime;
+    [0, 130, 300].forEach((ms, i) => setTimeout(() => this._burst({ dur: 0.06, type: 'bandpass', freq: [420, 380, 900][i], gain: [0.5, 0.45, 0.3][i] }), ms));
+  }
+  // El soplido de la llama cuando prende.
+  ignite() {
+    if (!this.ctx) return;
+    this._burst({ dur: 0.7, type: 'lowpass', freq: 420, gain: 0.55 });
+    setTimeout(() => this._burst({ dur: 0.35, type: 'bandpass', freq: 2400, gain: 0.16 }), 90);
+  }
+  // Un tono grave y corto cuando encontrás algo que importa.
+  sting() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (const [f, at, g] of [[146.8, 0, 0.09], [220, 0.16, 0.07], [293.7, 0.34, 0.05]]) {
+      const o = this.ctx.createOscillator(), a = this.ctx.createGain();
+      o.type = 'sine'; o.frequency.value = f;
+      a.gain.setValueAtTime(0, t + at); a.gain.linearRampToValueAtTime(g, t + at + 0.05); a.gain.exponentialRampToValueAtTime(0.0005, t + at + 1.6);
+      o.connect(a); a.connect(this.master || this.ctx.destination); o.start(t + at); o.stop(t + at + 1.7);
+    }
+  }
   eat() {
     if (!this.ctx || this._play('crunch', { gain: 0.9 })) return;
     for (let i = 0; i < 3; i++) this._burst({ dur: 0.08, type: 'bandpass', freq: rnd(700, 1300), q: 2, gain: 0.3, when: i * 0.22 });

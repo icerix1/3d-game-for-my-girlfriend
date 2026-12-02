@@ -101,6 +101,25 @@ function msg(text) {
   setTimeout(() => row.remove(), 5000);
 }
 
+// ---------- Sensación: que cada cosa que hacés se note (sonido, vibración, un gesto de la cámara) ----------
+const buzz = (pat) => { try { if (navigator.vibrate) navigator.vibrate(pat); } catch { /* sin vibración */ } };
+let kickV = 0, kickA = 0, shakeT = 0;
+const kick = (a) => { kickV -= a * 20; };   // un cabeceo corto hacia abajo
+function pop(text, cls = '') {
+  const box = $('pops');
+  const last = box.lastChild;
+  if (last && last.dataset.t === text && performance.now() - +last.dataset.at < 900) { last.dataset.n = +last.dataset.n + 1; last.textContent = `${text} ×${last.dataset.n}`; return; }
+  const el = document.createElement('span');
+  el.textContent = text; el.className = cls; el.dataset.t = text; el.dataset.at = performance.now(); el.dataset.n = 1;
+  box.appendChild(el);
+  while (box.children.length > 4) box.firstChild.remove();
+  setTimeout(() => el.remove(), 1500);
+}
+function flash(kind) { const el = $('flash'); el.className = ''; void el.offsetWidth; el.className = kind; }
+const SOUND_OF = { palo: 'wood', lena: 'wood', antorcha: 'wood', yesca: 'leaf', hoja: 'leaf', hierba: 'leaf', piedra: 'stone', pila: 'metal' };
+// Encontrar algo que cambia cómo jugás: se anuncia aparte, con su tono.
+function reward(name, text) { pop(name, 'big'); audio.sting(); buzz([30, 60, 30]); if (text) msg(text); }
+
 // ---------- Estado ----------
 // ---------- Opciones (se recuerdan en el dispositivo) y dificultad (se elige al empezar la partida) ----------
 const opts = { vol: 1, sens: 1, btn: 1, classic: false, caps: false };
@@ -113,6 +132,8 @@ const DIFFS = {
 const audio = new GameAudio(Q.hrtf);
 audio.setVolume(opts.vol);
 const surv = new Survival(msg);
+surv.onAdd = (k, n) => { if (!game.running) return; pop(`+${n} ${ITEMS[k].name}`); audio.grab(SOUND_OF[k] || 'food'); buzz(12); kick(0.012); };
+{ const h0 = surv.hurt.bind(surv); surv.hurt = (...a) => { h0(...a); if (game.running) { shakeT = 0.35; buzz(70); flash('pain'); } }; }
 const weather = new Weather(params.get('clima'));
 weather.onThunder = (far) => audio.thunder(far);
 const fauna = createFauna(scene, audio);
@@ -175,7 +196,7 @@ let breathT = 2, waterT = 0, water = null, leechWarn = 0;
 const keys = new Set();
 const input = { x: 0, y: 0 };
 let locked = false, everLocked = false, dragging = false;
-const KEYMAP = { KeyU: 'smoke', KeyZ: 'ember', KeyY: 'signal', KeyP: 'pause', KeyC: 'watch', KeyI: 'book', KeyJ: 'diary', KeyM: 'map', KeyK: 'k', KeyX: 'brand', KeyN: 'notes', KeyE: 'use', KeyG: 'alt', KeyH: 'boil', KeyQ: 'fire', KeyT: 'shelter', KeyR: 'sleep', KeyF: 'light', KeyB: 'body', KeyV: 'sip' };
+const KEYMAP = { KeyU: 'smoke', KeyZ: 'ember', KeyY: 'signal', KeyP: 'pause', KeyC: 'watch', KeyI: 'book', KeyJ: 'diary', KeyM: 'map', KeyK: 'k', KeyX: 'brand', KeyN: 'notes', KeyE: 'use', KeyG: 'alt', KeyH: 'boil', KeyQ: 'fire', KeyT: 'shelter', KeyR: 'sleep', KeyF: 'light', KeyB: 'body', KeyV: 'sip', KeyL: 'canteen', KeyO: 'pour' };
 
 addEventListener('keydown', (e) => {
   keys.add(e.code);
@@ -192,8 +213,10 @@ function look(dx, dy, k) {
 }
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
+  // Abrir y cerrar la libreta muy seguido cruza los pedidos de bloqueo del mouse: se resuelve acá para no quedar en pausa ni con la libreta trabada.
+  if (locked && game.panel) { document.exitPointerLock(); return; }
   if (locked) { everLocked = true; setPaused(false); }
-  else if (everLocked && game.running && !game.bodyOpen) setPaused(true);
+  else if (everLocked && game.running && !game.bodyOpen) { if (performance.now() - panelT < 700) lockPointer(); else setPaused(true); }
 });
 function lockPointer() {
   if (isTouch || !canvas.requestPointerLock) return;
@@ -247,7 +270,7 @@ const RAW = { carne: ['carne', 'meat'], pescado: ['pescado', 'fish'], huevo: ['h
 const rawFood = () => Object.keys(RAW).find((k) => inv[k] > 0) || null;
 const inPond = () => Math.hypot(player.pos.x - WORLD.pond.x, player.pos.z - WORLD.pond.z) < WORLD.pond.r + 1;
 const USE_LABEL = {
-  crate: 'Abrir el cajón', tower: 'Subir a la torre', truck: 'Revisar la camioneta', well: 'Sacar agua del aljibe', blind: 'Subir al puesto', graves: 'Mirar las cruces', radio: 'Revisar la caseta', stone: 'Agarrar piedra', nut: 'Juntar nueces', root: 'Arrancar raíz', nest: 'Sacar los huevos',
+  crate: 'Abrir el cajón', tower: 'Subir a la torre', truck: 'Revisar la camioneta', well: 'Sacar agua del aljibe', blind: 'Subir al puesto', graves: 'Mirar las cruces', radio: 'Revisar la caseta', last: 'Revisar el campamento', stone: 'Agarrar piedra', nut: 'Juntar nueces', root: 'Arrancar raíz', nest: 'Sacar los huevos',
   stick: 'Agarrar palo', bush: 'Comer bayas', mushroom: 'Juntar hongos', tinder: 'Juntar pasto seco (yesca)',
   leaf: 'Cortar hojas', herb: 'Juntar hierba', can: 'Agarrar lata', pack: 'Revisar mochila', log: 'Juntar leña', water: 'Beber',
 };
@@ -286,6 +309,8 @@ function availableActions() {
   const lit = target && target.type === 'fire' && target.fire.fuel > 0;
   if (lit || world.sheltered(player.pos)) a.push(['sleep', 'Dormir', 'R']);
   if (surv.can === 'sucia' || surv.can === 'limpia') a.push(['sip', surv.can === 'limpia' ? 'Beber de la lata' : 'Beber de la lata (sin hervir)', 'V']);
+  if (surv.canteen > 0) a.push(['canteen', `Beber de la cantimplora (${surv.canteen})`, 'L']);
+  if (surv.tools.cantimplora && surv.can === 'limpia' && surv.canteen < 3) a.push(['pour', 'Pasar el agua a la cantimplora', 'O']);
   if (surv.tools.lanza && prey.near && prey.near.d < 6 && !(target && (target.type === 'fire' || target.type === 'water'))) a.push(['k', 'Lanzar la lanza', 'K']);
   if (game.brand > 0) a.push(['brand', 'Apagar antorcha', 'X']);
   return a;
@@ -329,11 +354,11 @@ function lightFire(f) {
   if (!ember && inv.yesca < 1) { msg('Necesitás yesca: pasto seco, del amarillento.'); return; }
   audio.strike();
   startBusy('Encendiendo…', ember ? 2 : 3.5, () => {
-    if (ember) { surv.can = 'vacia'; surv.ember = 0; f.fuel = 110; f.fake = false; msg('Las brasas prendieron enseguida.'); return; }
+    if (ember) { surv.can = 'vacia'; surv.ember = 0; f.fuel = 110; f.fake = false; audio.ignite(); flash('warm'); buzz([20, 40, 70]); msg('Las brasas prendieron enseguida.'); return; }
     inv.yesca--;
     const exposed = weather.rain > 0.1 && !f.roofed;
     const chance = exposed ? 0.5 - weather.rain * 0.3 : 0.92;
-    if (Math.random() < chance) { f.fuel = 110; f.fake = false; msg('Prendió. Echale palos o leña para que dure.'); if (!game.firstFire) { game.firstFire = true; diary('Prendí fuego. Con fuego la noche es otra cosa.'); } }
+    if (Math.random() < chance) { f.fuel = 110; f.fake = false; audio.ignite(); flash('warm'); buzz([20, 40, 70]); msg('Prendió. Echale palos o leña para que dure.'); if (!game.firstFire) { game.firstFire = true; diary('Prendí fuego. Con fuego la noche es otra cosa.'); } }
     else msg(exposed ? 'La lluvia mojó la yesca. No prendió.' : 'La yesca se consumió sin prender. Probá de nuevo.');
   });
 }
@@ -395,6 +420,16 @@ function doAction(id) {
     else msg('Solo podés dormir junto a una fogata encendida o en un refugio.');
     return;
   }
+  if (id === 'canteen') {
+    if (surv.canteen < 1) return;
+    surv.canteen--; surv.drink(40, true); audio.drink(); hands.drink(null);
+    return;
+  }
+  if (id === 'pour') {
+    if (!surv.tools.cantimplora || surv.can !== 'limpia' || surv.canteen >= 3) return;
+    surv.can = 'vacia'; surv.canteen++; audio.drink(); pop('Cantimplora ' + surv.canteen + '/3');
+    return;
+  }
   if (id === 'sip') {
     if (surv.can !== 'sucia' && surv.can !== 'limpia') return;
     surv.drink(40, surv.can === 'limpia'); surv.can = 'vacia'; audio.drink(); hands.drink('can');
@@ -420,7 +455,7 @@ function doAction(id) {
     } else if (surv.tools.lanza && prey.near && prey.near.d < 6 && !(target && target.type === 'water')) {
       game.fishing = true; hands.thrust(); setTimeout(() => { game.fishing = false; }, 520);
       const got = prey.hunt();
-      if (got) { if (surv.add('carne')) { gotMeat(); msg(got === 'rabbit' ? 'Le diste al conejo.' : 'Le diste a la perdiz.'); setTimeout(() => hands.take('meat'), 560); } }
+      if (got) { kick(0.03); buzz([15, 30, 45]); if (surv.add('carne')) { gotMeat(); msg(got === 'rabbit' ? 'Le diste al conejo.' : 'Le diste a la perdiz.'); setTimeout(() => hands.take('meat'), 560); } }
       else msg('Erraste. Salió disparado.');
     } else if (target && target.type === 'water' && surv.tools.lanza && inPond()) {
       game.fishing = true;
@@ -428,7 +463,7 @@ function doAction(id) {
         hands.thrust(); setTimeout(() => { game.fishing = false; }, 420);
         surv.wet = Math.max(surv.wet, 0.5);
         const good = (game.time > 5 && game.time < 8.5) || (game.time > 17 && game.time < 20.5);   // pican más al amanecer y al atardecer
-        if (Math.random() < (good ? 0.7 : 0.42)) { if (surv.add('pescado')) { hands.take('fish'); msg('Ensartaste uno.'); } }
+        if (Math.random() < (good ? 0.7 : 0.42)) { kick(0.03); buzz([15, 30, 45]); if (surv.add('pescado')) { hands.take('fish'); msg('Ensartaste uno.'); } }
         else msg('Se te escapó.');
       });
     }
@@ -442,7 +477,7 @@ function doAction(id) {
     if (r.n < 1) { if (id === 'use') msg(r.type === 'collector' ? 'Está seco. Se llena cuando llueve.' : r.type === 'snare' ? 'Nada todavía. Los animales no se acercan si estás cerca.' : 'Todavía no cayó nada. Volvé más tarde.'); return; }
     if (r.type === 'snare' && id === 'use') { if (surv.add('carne')) { r.n = 0; hands.take('meat'); gotMeat(); } return; }
     if (r.type === 'trap' && id === 'use') { if (surv.add('pescado')) { r.n--; hands.take('fish'); } }
-    else if (r.type === 'collector' && id === 'use') { r.n--; surv.drink(35, true); audio.drink(); hands.drink(null, tmpV.set(r.x, heightAt(r.x, r.z) + 0.6, r.z)); }
+    else if (r.type === 'collector' && id === 'use') { r.n--; if (surv.tools.cantimplora && surv.canteen < 3) { surv.canteen++; pop('Cantimplora ' + surv.canteen + '/3'); } surv.drink(35, true); audio.drink(); hands.drink(null, tmpV.set(r.x, heightAt(r.x, r.z) + 0.6, r.z)); }
     else if (r.type === 'collector' && id === 'alt' && surv.can && surv.can !== 'limpia') { r.n--; surv.can = 'limpia'; audio.drink(); hands.take('can'); }
     return;
   }
@@ -478,22 +513,24 @@ function doAction(id) {
     case 'crate':
       startBusy('Abriendo el cajón…', 2.5, () => {
         it.alive = false; it.mesh.visible = false;
-        surv.tools.manta = true; surv.add('pila', 2);
-        msg('Una manta apolillada y dos pilas. La manta abriga igual.'); findDoc('cabin'); diary('Encontré una cabaña caída. Adentro, una manta. Alguien vivió acá.');
+        surv.tools.manta = true; surv.add('pila', 2); surv.tools.brujula = true;
+        reward('Brújula', 'Una manta apolillada, dos pilas y una brújula que todavía marca el norte.'); findDoc('cabin'); diary('Encontré una cabaña caída. Adentro, una manta. Alguien vivió acá.');
       });
       break;
     case 'truck':
       if (game.docs.includes('truck')) { msg('Ya la revisaste. No queda nada.'); break; }
-      startBusy('Revisando la camioneta…', 3, () => { surv.add('pila'); if (!surv.can) surv.can = 'vacia'; else surv.add('yesca', 2); diary('Encontré una camioneta abandonada. Sin nafta. Se fue caminando.'); findDoc('truck'); });
+      startBusy('Revisando la camioneta…', 3, () => { surv.tools.bolsa = true; reward('Mochila grande', 'En la caja hay una mochila de lona, grande. Ahora cargás la mitad más.'); surv.add('pila'); if (!surv.can) surv.can = 'vacia'; else surv.add('yesca', 2); diary('Encontré una camioneta abandonada. Sin nafta. Se fue caminando.'); findDoc('truck'); });
       break;
     case 'well':
       surv.drink(40, true); audio.drink(); hands.drink(null, at);
+      if (!surv.tools.cantimplora) { surv.tools.cantimplora = true; reward('Cantimplora', 'Colgada del brocal hay una cantimplora. Lleva tres tragos de agua buena.'); }
+      if (surv.tools.cantimplora && surv.canteen < 3) { surv.canteen = 3; pop('Cantimplora 3/3'); }
       if (surv.can && surv.can !== 'limpia' && surv.can !== 'brasas') { surv.can = 'limpia'; msg('Llenaste la lata. Esta agua no hace falta hervirla.'); }
       if (findDoc('well')) diary('Hay un aljibe con agua buena. Lo marco en el mapa.');
       break;
     case 'blind':
       if (game.docs.includes('blind')) { msg('Desde acá arriba no se ve a nadie.'); break; }
-      startBusy('Subiendo al puesto…', 3, () => { if (!surv.tools.filo) surv.tools.filo = true; else surv.add('hierba', 2); stats.sanity = clamp(stats.sanity - 5); diary('Un puesto de caza. Quien lo usó dejó un cuchillo y una libreta que prefiero no releer.'); findDoc('blind'); });
+      startBusy('Subiendo al puesto…', 3, () => { surv.tools.hacha = true; if (!surv.tools.filo) surv.tools.filo = true; else surv.add('hierba', 2); reward('Hacha', 'Clavada en un poste hay un hacha de mano. Con ella cada tronco rinde el doble de leña.'); stats.sanity = clamp(stats.sanity - 5); diary('Un puesto de caza. Quien lo usó dejó un hacha y una libreta que prefiero no releer.'); findDoc('blind'); });
       break;
     case 'graves':
       if (game.docs.includes('graves')) { msg('No hay nada más que mirar. Mejor irse.'); break; }
@@ -504,6 +541,15 @@ function doAction(id) {
       if (game.radio) { msg('Ya llamaste. Ahora hay que hacerse ver: humo, de día, en un claro.'); break; }
       if (inv.pila < 1) { msg('La radio no enciende. Le faltan pilas.'); break; }
       startBusy('Llamando por radio…', 5, () => { inv.pila--; game.radio = true; msg('Entre la estática, una voz. Dicen que van a mirar la zona. Que hagas humo.'); diary('Alguien contestó por la radio. Van a buscar. Tengo que hacer humo de día.'); });
+      break;
+    case 'last':
+      if (game.docs.includes('last')) { msg('Las botas siguen ahí, una al lado de la otra.'); break; }
+      if (!allPapers()) { msg('Un campamento viejo: un reparo, una mochila vacía, un par de botas. Bajo una piedra hay una hoja que habla de cosas que todavía no leíste. Te faltan papeles para entenderla.'); break; }
+      startBusy('Leyendo la última hoja…', 3.5, () => {
+        stats.sanity = clamp(stats.sanity + 30); game.calm = true;
+        diary('Encontré dónde paró. No está. Dejó las botas y siguió descalzo, o no siguió. Yo sí voy a seguir.');
+        findDoc('last');
+      });
       break;
     case 'tower':
       startBusy('Subiendo a la torre…', 4, () => {
@@ -521,8 +567,9 @@ function doAction(id) {
     case 'log':
       if (it.left <= 0) { msg('A este tronco no le queda leña suelta.'); break; }
       if (!surv.add('lena')) break;
+      if (surv.tools.hacha) { surv.add('lena'); kick(0.02); }   // con el hacha, dos leños por golpe
       it.left--; audio.pickup(); hands.take('log', at);
-      if (!surv.tools.filo && Math.random() < 0.12) { surv.hurt('cut', false); msg('Te clavaste una astilla en el brazo.'); }
+      if (!surv.tools.filo && !surv.tools.hacha && Math.random() < 0.12) { surv.hurt('cut', false); msg('Te clavaste una astilla en el brazo.'); }
       break;
     case 'can':
       if (surv.can) { msg('Ya tenés una lata.'); break; }
@@ -571,7 +618,9 @@ let notePage = 0, noteTab = 'notas';
 // La libreta tiene cinco pestañas: cuerpo, mochila, mapa, notas y diario. `name` es la sección abierta.
 const SECTIONS = ['body', 'pack', 'notes', 'diary'];
 let lastTab = 'pack';
+let panelT = 0;
 function openPanel(name, arg) {
+  panelT = performance.now();
   for (const id of SECTIONS) $(id).hidden = id !== name;
   $('book').hidden = !name;
   game.panel = name; game.bodyOpen = !!name; game.notesOpen = name === 'notes';
@@ -606,7 +655,19 @@ const DOCS = {
   graves: ['Tabla junto a las cruces', 'Tres nombres borrados por la lluvia y una fecha de hace cuarenta años. La cuarta cruz no tiene nombre y la tierra está removida hace poco. Adentro no hay nada: alguien la cavó y no la usó.'],
   radio: ['Planilla de la caseta', 'Frecuencias, horarios, y una última línea: "Si alguien lee esto: el equipo anda, le faltan pilas. Llamen. Yo no pude esperar."'],
 };
+DOCS.last = ['La última hoja', '"Llegué a ver la ruta. Está ahí, a cien pasos, y no puedo pararme. Ya entendí todo: los pasos eran míos, las piedras las apilé yo, la voz que me llamaba era la mía. Nadie me siguió nunca. Me saqué las botas porque ya no las voy a usar. Si leés esto es porque juntaste lo que fui dejando. Vos todavía podés pararte. Hacelo."'];
 game.docs = []; game.hintLog = [];
+// El misterio: cuando juntás todo lo que dejó escrito, las hojas en orden dicen dónde paró por última vez.
+const PAPER_IDS = () => Object.keys(DOCS).filter((k) => k !== 'last' && world.places[k]);
+const paperCount = () => game.notes.length + game.docs.filter((k) => k !== 'last').length;
+const paperTotal = () => NOTES.length + PAPER_IDS().length;
+const allPapers = () => game.notes.length >= NOTES.length && PAPER_IDS().every((k) => game.docs.includes(k));
+const dirTo = (pl) => ['norte', 'noreste', 'este', 'sureste', 'sur', 'suroeste', 'oeste', 'noroeste'][Math.round(((Math.atan2(pl.x - player.pos.x, -(pl.z - player.pos.z)) * 180 / Math.PI + 360) % 360) / 45) % 8];
+function solve() {
+  if (game.lastKnown || !world.places.last || !allPapers()) return;
+  game.lastKnown = true;
+  diary('Puse en orden todo lo que dejó escrito. Sé dónde paró por última vez. Lo marqué en el mapa.');
+}
 let reading = null;   // índice del papel abierto, o null para ver la lista
 // Todo lo escrito que encontraste, en un solo lugar: sus notas, los papeles de cada lugar y las pistas que ya viste.
 function papers() {
@@ -641,7 +702,9 @@ function drawNotes() {
 function findDoc(id) {
   if (game.docs.includes(id)) return false;
   game.docs.push(id);
+  audio.sting(); buzz([30, 60, 30]);
   openPanel('notes', { page: game.notes.length + game.docs.length - 1 });
+  solve();
   return true;
 }
 function findNote() {
@@ -649,7 +712,9 @@ function findNote() {
   if (!text) { msg('La mochila está vacía.'); return; }
   game.notes.push(text);
   diary('Encontré una mochila con una nota. No soy el primero que se pierde acá.');
+  audio.sting(); buzz([30, 60, 30]);
   openPanel('notes', { page: game.notes.length - 1 });
+  solve();
 }
 $('book-close').onclick = () => openPanel(null);
 $('note-prev').onclick = () => { reading = Math.max(0, reading - 1); drawNotes(); };
@@ -716,6 +781,12 @@ function drawMap() {
     const pl = world.places[k];
     if (!pl || !known(pl.x, pl.z)) continue;
     g.strokeStyle = '#3a2f20'; g.lineWidth = 2.5; g.strokeRect(m(pl.x) - 7, m(pl.z) - 7, 14, 14); label(name, pl.x + 7, pl.z + 4, 22);
+  }
+  if (game.lastKnown && world.places.last) {
+    const pl = world.places.last, x = m(pl.x), z = m(pl.z);
+    g.strokeStyle = '#a8402c'; g.lineWidth = 3;
+    g.beginPath(); g.arc(x, z, 13, 0, 6.3); g.moveTo(x - 7, z - 7); g.lineTo(x + 7, z + 7); g.moveTo(x + 7, z - 7); g.lineTo(x - 7, z + 7); g.stroke();
+    g.font = 'italic 22px Georgia, serif'; g.fillStyle = '#a8402c'; g.fillText('donde paró', x + 17, z + 6);
   }
   const rd = ROAD.pts[8];
   if (known(rd.x, rd.z)) label('ruta', rd.x + 6, rd.z - 6, 30);
@@ -794,11 +865,11 @@ function drawPack() {
     const b = document.createElement('button');
     b.className = 'rec'; b.disabled = !ok;
     b.innerHTML = `<b>${name}</b><span>${detail}</span><i>${verb}</i>`;
-    b.onclick = () => { run(); audio.pickup(); if (game.panel === 'pack') drawPack(); };
+    b.onclick = () => { run(); if (verb === 'Hacer') { audio.craft(); buzz([20, 50, 20]); pop(name, 'big'); } else { audio.pickup(); buzz(15); } if (game.panel === 'pack') drawPack(); };
     box.appendChild(b);
   };
   const head = (t) => { const h = document.createElement('h3'); h.textContent = t; box.appendChild(h); };
-  const tools = [surv.tools.filo && 'filo de piedra', surv.tools.lanza && 'lanza'].filter(Boolean);
+  const tools = [surv.tools.filo && 'filo de piedra', surv.tools.lanza && 'lanza', surv.tools.hacha && 'hacha (doble leña por tronco)', surv.tools.bolsa && 'mochila grande (15 kg)', surv.tools.brujula && 'brújula', surv.tools.cantimplora && `cantimplora (${surv.canteen}/3)`, surv.tools.manta && 'manta', surv.tools.poncho && 'poncho'].filter(Boolean);
   head('Fabricar');
   for (const [name, need, ok, run, hide] of RECIPES) {
     if (hide && hide()) continue;
@@ -844,6 +915,9 @@ function loadGame() {
   for (const [x, z, yaw, bed, wall] of d.shelters) { const sh = world.buildShelter(x, z, yaw); if (bed) world.upgradeShelter(sh, 'bed'); if (wall) world.upgradeShelter(sh, 'wall'); }
   for (const [type, x, z, n, t] of d.rigs || []) world.buildRig(type, x, z, n, t);
   game.ghostMarks = d.ghost || []; game.hints = d.hints || {}; game.hintLog = d.hintLog || []; game.docs = d.docs || []; game.radio = !!d.radio; game.diary = d.diary || []; game.fogDay = !!d.fogDay; game.firstFire = !!d.firstFire;
+  // Partidas de antes: lo que ya revisaste te da ahora lo que ese lugar guarda.
+  for (const [doc, tool] of [['cabin', 'brujula'], ['truck', 'bolsa'], ['blind', 'hacha'], ['well', 'cantimplora']]) if (game.docs.includes(doc)) surv.tools[tool] = true;
+  game.calm = game.docs.includes('last'); game.lastKnown = allPapers() && !!world.places.last;
   for (const [x, z, mine] of d.cairns) world.addCairn(x, z, !!mine);
   // Si cambió la cantidad de objetos del mundo (versión nueva del juego), las listas viejas no sirven.
   if (d.ni !== world.items.length) { d.gone = []; d.empty = []; d.logs = []; }
@@ -958,6 +1032,26 @@ function advanceHours(h) {
 }
 
 // ---------- Bucle ----------
+// Brújula: una cinta arriba con los rumbos, y marcas de lo que ya sabés dónde queda.
+const compassEls = [];
+{
+  const box = $('compass');
+  ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'].forEach((t, i) => { const el = document.createElement('span'); el.textContent = t; if (i % 2) el.className = 'minor'; box.appendChild(el); compassEls.push({ el, b: () => (i * Math.PI) / 4 }); });
+  const mark = (t, where, when) => { const el = document.createElement('span'); el.textContent = t; el.className = 'mark'; box.appendChild(el); compassEls.push({ el, b: () => { const w = where(); return Math.atan2(w.x - player.pos.x, -(w.z - player.pos.z)); }, when }); };
+  mark('ruta', () => PATHS[1].pts[PATHS[1].pts.length - 1], () => game.notes.length >= NOTES.length);
+  mark('paró', () => world.places.last, () => game.lastKnown && !game.docs.includes('last'));
+}
+function drawCompass() {
+  for (const c of compassEls) {
+    if (c.when && !c.when()) { c.el.style.opacity = 0; continue; }
+    let d = c.b() + player.yaw;   // el rumbo al que mirás es -yaw
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    const o = Math.abs(d) > 1.1 ? 0 : 1 - Math.pow(Math.abs(d) / 1.1, 4);
+    c.el.style.opacity = o.toFixed(2);
+    if (o > 0) c.el.style.transform = `translateX(${(d * 105).toFixed(1)}px) translateX(-50%)`;
+  }
+}
+let lastHealth = 100;
 function update(dt) {
   tSec += dt;
   advance(dt);
@@ -1025,8 +1119,13 @@ function update(dt) {
   camera.position.y -= hands.dip * 0.3;   // te agachás un poco al agarrar algo del suelo
   camera.position.y += Math.sin(bob * 2) * 0.035 * (sprint ? 1.5 : 1) + Math.sin(tSec * 1.6) * 0.006;
   camera.position.x += Math.cos(bob) * 0.02 * cos; camera.position.z -= Math.cos(bob) * 0.02 * sin;
-  camera.rotation.set(player.pitch + Math.sin(bob * 2) * 0.004, player.yaw, roll + Math.sin(tSec * 0.7) * 0.025 * (mad + sick * 0.6));
+  // Golpecito de cámara al hacer algo, y sacudida cuando te lastimás
+  kickV += (-kickA * 180 - kickV * 16) * dt; kickA += kickV * dt;
+  shakeT = Math.max(0, shakeT - dt);
+  const shk = shakeT * 0.05;
+  camera.rotation.set(player.pitch + Math.sin(bob * 2) * 0.004 + kickA + Math.sin(tSec * 61) * shk, player.yaw + Math.sin(tSec * 47) * shk, roll + Math.sin(tSec * 0.7) * 0.025 * (mad + sick * 0.6) + Math.sin(tSec * 53) * shk);
   camera.updateMatrixWorld();
+  if (surv.tools.brujula) drawCompass();
 
   weather.mist = game.fogDay ? 1 : 0;
   weather.burn = game.diff.burn * pace();   // la leña rinde lo mismo por noche aunque la noche dure más
@@ -1068,6 +1167,9 @@ function update(dt) {
   const fireNear = world.litFire(player.pos);
   const byFire = !!(fireNear && fireNear.dist < 7 && !fireNear.fire.fake);
   surv.update(dt, { day: world.day, cloud: weather.cloud, rain: weather.rain, byFire, wading, sheltered, moving, sprint, lightOn: game.lightOn || game.brand > 0, need: game.diff.need, cold: game.diff.cold - Math.min(9, (game.dayN - 1) * 1.5), pace: pace(), walled: !!(world.shelterAt(player.pos) || {}).wall });
+  if (lastHealth - stats.health > 2.5 && shakeT <= 0) { shakeT = 0.3; buzz(60); flash('pain'); }
+  lastHealth = stats.health;
+  if (game.calm) stats.sanity = clamp(stats.sanity + dt * 0.05);   // ya sabés que estás solo de verdad: la cabeza afloja
   if (stats.health <= 0) return die();
   if (world.roadDist(player.pos) < 2.4) return escape();
   // Tropezar corriendo a oscuras, y sanguijuelas en el agua
@@ -1151,8 +1253,8 @@ const gaugeEls = [...document.querySelectorAll('.g')].map((el) => ({ el, k: el.d
 
 // Pistas: cada una aparece una sola vez, cuando la situación se da por primera vez.
 let hintT = 6;
-function hint(id, text) {
-  if (game.hints[id] || hintT > 0) return;
+function hint(id, text, force) {
+  if (game.hints[id] || (hintT > 0 && !force)) return;
   game.hints[id] = 1; hintT = 16;
   game.hintLog.push(text);
   const el = $('hint');
@@ -1210,11 +1312,15 @@ function hud(dt) {
   if (surv.tools.lanza) chips.push(['Lanza', '']);
   if (game.brand > 0) chips.push(['Antorcha', Math.ceil(game.brand) + ' s']);
   if (surv.tools.poncho) chips.push(['Poncho', '']);
+  if (surv.tools.hacha) chips.push(['Hacha', '']);
+  if (surv.tools.bolsa) chips.push(['Mochila grande', '']);
+  if (surv.tools.brujula) chips.push(['Brújula', '']);
+  if (surv.tools.cantimplora) chips.push(['Cantimplora', surv.canteen + '/3']);
   if (surv.tools.manta) chips.push(['Manta', '']);
   if (surv.can) chips.push(['Lata', surv.can === 'vacia' ? 'vacía' : surv.can === 'sucia' ? 'sin hervir' : surv.can === 'brasas' ? 'con brasas' : 'agua limpia']);
   const sig = chips.join('|');
   if (sig !== invSig) { invSig = sig; $('inv').innerHTML = chips.map(([n, v]) => `<span>${n}<b>${v}</b></span>`).join(''); }
-  $('weight').firstChild.style.width = Math.min(100, surv.weight() * 10) + '%';
+  $('weight').firstChild.style.width = Math.min(100, (surv.weight() / surv.maxW()) * 100) + '%';
   $('weight').classList.toggle('heavy', surv.overloaded);
   const st = surv.statuses().join('|');
   if (st !== statusSig) { statusSig = st; $('status').innerHTML = st ? st.split('|').map((t) => `<span>${t}</span>`).join('') : ''; }
@@ -1229,7 +1335,13 @@ function hud(dt) {
   $('hurt').style.opacity = clamp((38 - stats.health) / 38, 0, 1).toFixed(2);
   $('cold').style.opacity = clamp((30 - stats.warmth) / 30, 0, 1).toFixed(2);
   const nn = game.notes.length;
-  $('goal').textContent = nn === 0 ? 'Alguien acampó acá antes. Buscá sus cosas.' : nn < NOTES.length ? `Notas ${nn} de ${NOTES.length}` : `La ruta: al final del sendero largo, hacia el ${ROAD_DIR}.`;
+  const pc = paperCount(), pt = paperTotal(), lastPl = world.places.last;
+  if (game.lastKnown && !game.panel) hint('solved', `Juntaste todo lo que dejó escrito. Puestas en orden, las hojas dicen dónde paró por última vez: hacia el ${dirTo(lastPl)}, cerca de la ruta. Quedó marcado en el mapa, en rojo.`, true);
+  $('goal').textContent = pc === 0 ? 'Alguien acampó acá antes. Buscá sus cosas.'
+    : game.lastKnown && !game.docs.includes('last') ? `Donde paró por última vez: hacia el ${dirTo(lastPl)}. Está en el mapa.`
+    : nn < NOTES.length ? `Papeles ${pc} de ${pt}`
+    : `La ruta: al final del sendero largo, hacia el ${ROAD_DIR}.` + (pc < pt ? ` Papeles ${pc} de ${pt}.` : '');
+  $('compass').hidden = !surv.tools.brujula;
   $('q-book').dataset.n = nn || '';
   $('vignette').style.opacity = clamp((65 - stats.sanity) / 65, 0, 1).toFixed(2);
   if (game.panel === 'body' && surv.dirty) { drawBody(); markTabs(); }
@@ -1319,7 +1431,8 @@ function escape() {
   const arrive = nightEnd ? 'Pisás el asfalto a oscuras. A lo lejos, dos faros que se acercan.' : 'Pisás el asfalto con el sol en la cara. A lo lejos, un auto.';
   const mind2 = lost ? ' Levantás la mano y, por un momento, no estás seguro de que sean reales. Mirás atrás: en el borde del bosque hay una pila de piedras que no estaba.'
     : ' Levantás la mano. Frenan.';
-  const know = nn === NOTES.length ? ' Llevás sus cuatro notas en el bolsillo: él vio esta ruta y nunca llegó a pisarla.'
+  const know = game.docs.includes('last') ? ' Llevás su última hoja en el bolsillo. Sus botas quedaron a cien pasos de acá, una al lado de la otra. Vos seguiste caminando.'
+    : nn === NOTES.length ? ' Llevás sus cuatro notas en el bolsillo: él vio esta ruta y nunca llegó a pisarla.'
     : nn > 0 ? ` Leíste ${nn} de sus ${NOTES.length} notas. El resto se queda en el bosque, con él.` : ' Nunca supiste que alguien estuvo ahí antes que vos.';
   const time = ` Aguantaste ${days} día(s) y ${hours % 24} hora(s).` + (days >= 3 ? ' Más de lo que él escribió.' : '');
   $('ov-text').textContent = arrive + mind2 + know + time;

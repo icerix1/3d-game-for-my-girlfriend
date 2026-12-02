@@ -12,7 +12,6 @@ export const ITEMS = {
   pescado: { name: 'Pescado crudo', w: 0.4 }, pescadoC: { name: 'Pescado asado', w: 0.4 }, hongo: { name: 'Hongos', w: 0.05 }, hongoC: { name: 'Hongos asados', w: 0.05 },
 };
 export const PARTS = ['Brazo izq.', 'Brazo der.', 'Pierna izq.', 'Pierna der.'];
-const MAX_W = 10;
 const SPOIL = { carne: 1500, pescado: 1500, carneC: 2600, pescadoC: 2600, huevo: 3200 };
 
 export class Survival {
@@ -20,7 +19,8 @@ export class Survival {
     this.msg = msg;
     this.stats = { health: 100, hunger: 70, thirst: 60, energy: 80, warmth: 60, sanity: 85, stamina: 100 };
     this.inv = { palo: 0, lena: 0, yesca: 0, hoja: 0, hierba: 0, pila: 0, piedra: 0, antorcha: 0, pescado: 0, pescadoC: 0, hongo: 0, hongoC: 0, nuez: 0, raiz: 0, raizC: 0, huevo: 0, huevoC: 0, carne: 0, carneC: 0, ahumado: 0 };
-    this.tools = { filo: false, lanza: false, poncho: false, manta: false };
+    this.tools = { filo: false, lanza: false, poncho: false, manta: false, bolsa: false, hacha: false, brujula: false, cantimplora: false };
+    this.canteen = 0;           // tragos de agua buena en la cantimplora (hasta 3)
     this.fresh = {};            // cuánto le queda a cada comida fresca antes de echarse a perder
     this.ember = 0;             // brasas en la lata: segundos que les quedan
     this.chill = 0;             // resfrío por dormir a la intemperie: da fiebre hasta que descansás bien
@@ -34,15 +34,16 @@ export class Survival {
   }
 
   weight() { let w = this.can ? 0.4 : 0; for (const k in this.inv) w += this.inv[k] * ITEMS[k].w; return w; }
-  get overloaded() { return this.weight() > MAX_W * 0.75; }
+  maxW() { return this.tools.bolsa ? 15 : 10; }   // la mochila grande de la camioneta carga la mitad más
+  get overloaded() { return this.weight() > this.maxW() * 0.75; }
   add(k, n = 1) {
-    if (this.weight() + ITEMS[k].w * n > MAX_W + 0.001) { this.msg('No podés cargar más peso.'); return false; }
-    this.inv[k] += n; return true;
+    if (this.weight() + ITEMS[k].w * n > this.maxW() + 0.001) { this.msg('No podés cargar más peso.'); return false; }
+    this.inv[k] += n; if (this.onAdd) this.onAdd(k, n); return true;
   }
   invText() {
     const parts = Object.keys(this.inv).filter((k) => this.inv[k] > 0).map((k) => `${ITEMS[k].name} ${this.inv[k]}`);
     if (this.can) parts.push(`Lata (${this.can === 'vacia' ? 'vacía' : this.can === 'sucia' ? 'agua sin hervir' : 'agua limpia'})`);
-    return (parts.length ? parts.join(' · ') : 'Mochila vacía') + ` — ${this.weight().toFixed(1)}/${MAX_W} kg`;
+    return (parts.length ? parts.join(' · ') : 'Mochila vacía') + ` — ${this.weight().toFixed(1)}/${this.maxW()} kg`;
   }
 
   // ---------- heridas ----------
@@ -88,12 +89,12 @@ export class Survival {
   // Guardado: todo lo que hace falta para retomar la partida.
   save() {
     return { stats: { ...this.stats }, inv: { ...this.inv }, tools: { ...this.tools }, can: this.can, wounds: this.wounds, poison: this.poison, parasites: this.parasites,
-      poisonIn: this.poisonIn || 0, parasiteIn: this.parasiteIn || 0, wet: this.wet, toxicMush: this.toxicMush, chill: this.chill, fresh: this.fresh, ember: this.ember };
+      poisonIn: this.poisonIn || 0, parasiteIn: this.parasiteIn || 0, wet: this.wet, toxicMush: this.toxicMush, chill: this.chill, fresh: this.fresh, ember: this.ember, canteen: this.canteen };
   }
   load(d) {
     Object.assign(this.stats, d.stats); Object.assign(this.inv, d.inv); Object.assign(this.tools, d.tools);
     this.can = d.can; this.wounds = d.wounds || []; this.poison = d.poison; this.parasites = d.parasites;
-    this.poisonIn = d.poisonIn; this.parasiteIn = d.parasiteIn; this.wet = d.wet; this.toxicMush = d.toxicMush || 0; this.chill = d.chill || 0; this.fresh = d.fresh || {}; this.ember = d.ember || 0; this.dirty = true;
+    this.poisonIn = d.poisonIn; this.parasiteIn = d.parasiteIn; this.wet = d.wet; this.toxicMush = d.toxicMush || 0; this.chill = d.chill || 0; this.fresh = d.fresh || {}; this.ember = d.ember || 0; this.canteen = d.canteen || 0; this.dirty = true;
   }
   // Dormir baja la fiebre y limpia el estómago.
   // good = dormiste seco y abrigado; solo así se va el resfrío.
@@ -131,7 +132,7 @@ export class Survival {
     const need = c.need || 1;   // dificultad
     s.hunger = clamp(s.hunger - (0.14 * need + (this.parasites > 0 ? 0.2 : 0)) * dt);
     s.thirst = clamp(s.thirst - (0.2 * need + (this.fever ? 0.1 : 0)) * dt);
-    const load = this.weight() / MAX_W;
+    const load = this.weight() / this.maxW();
     s.energy = clamp(s.energy - (c.moving ? (c.sprint ? 0.3 : 0.13) * (1 + (1 - c.day) * 0.45) : 0.08) * (1 + load * 0.5) * dt);
 
     // Aliento: se gasta corriendo y vuelve al parar.

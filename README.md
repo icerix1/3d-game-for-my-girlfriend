@@ -26,6 +26,7 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
 | Usar / agarrar / comer / beber | E | Botón |
 | Segunda acción (leña, llenar lata) / hervir | G / H | Botón |
 | Beber de la lata | V | Botón |
+| Beber de la cantimplora / pasarle agua de la lata | L / O | Botón |
 | Mochila: fabricar y comer | I | Botón de la mochila |
 | Pescar / asar | K | Botón |
 | Antorcha | X | Botón |
@@ -158,7 +159,15 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
 - Además de la cabaña y la torre: una camioneta abandonada, un aljibe de
   piedra (el único agua que no enferma), un puesto de caza, cuatro cruces y
   una caseta de radio con antena. Aparecen en el mapa al encontrarlos.
-- Cada lugar guarda algo útil y un papel con un pedazo de la historia.
+- Cada lugar guarda un papel con un pedazo de la historia y algo que cambia
+  cómo jugás:
+  - Cabaña: una **brújula** (cinta de rumbos arriba; marca la ruta y otros
+    lugares cuando ya sabés dónde quedan), además de la manta.
+  - Camioneta: una **mochila grande** (cargás 15 kg en vez de 10).
+  - Puesto de caza: un **hacha** (cada tronco da el doble de leña, sin astillas).
+  - Aljibe: una **cantimplora** (tres tragos de agua buena; se llena en el
+    aljibe, en el colector de lluvia o con agua hervida de la lata).
+  - Torre: dibuja el mapa entero.
 - La radio funciona con una pila: si llamás, la señal de humo tiene muchas
   más chances de que te vean.
 
@@ -167,6 +176,20 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
   (Enter en la compu).
 - La pestaña Papeles de la libreta guarda todo para releer: las notas de la
   mochila, los papeles de cada lugar y las pistas que ya viste.
+
+**El misterio**
+- Son diez papeles: las cuatro notas de las mochilas y uno por lugar. Al
+  juntarlos todos, el mapa marca en rojo dónde paró por última vez quien
+  estuvo antes, y la brújula apunta hacia ahí.
+- En ese campamento está su última hoja. Leerla calma la cabeza por el resto
+  de la partida y cambia el final.
+
+**Sensación**
+- Cada cosa que juntás aparece un instante en pantalla ("+1 Palos") y suena
+  según lo que es: madera, hojas, piedra, metal, comida.
+- Fabricar, prender el fuego, acertar con la lanza, encontrar algo y
+  lastimarte tienen su sonido, un gesto de la cámara y vibración (en celulares
+  que la permiten; el iPhone no deja vibrar desde el navegador).
 
 **Terror**
 - La cordura baja en la oscuridad. Con cordura baja aparecen pasos que copian
