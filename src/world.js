@@ -462,17 +462,73 @@ export function createWorld(scene, tex, Q) {
   const places = {};
   {
     const lone = (x, z) => dry(x, z) && Math.hypot(x, z) > 75 && pathDist(x, z, 9) >= 9 && density(x, z) < 0.75;
-    const c = spot(far, lone, 75), t = spot(far, (x, z) => lone(x, z) && (!c || Math.hypot(x - c.x, z - c.z) > 90), 75);
+    // La cabaña busca primero un lugar plano; si no hay, se conforma con uno despejado.
+    const flat = (x, z) => lone(x, z) && [[3, 0], [-3, 0], [0, 3], [0, -3]].every(([ax, az]) => Math.abs(heightAt(x + ax, z + az) - heightAt(x, z)) < 0.3);
+    const c = spot(far, flat, 75) || spot(far, flat, 75) || spot(far, lone, 75), t = spot(far, (x, z) => lone(x, z) && (!c || Math.hypot(x - c.x, z - c.z) > 90), 75);
     if (c) {
-      const g = new THREE.Group(), plank = new THREE.MeshLambertMaterial({ map: tex.bark.map, color: 0xb8a48a });
-      const wall = (w, x, z, ry, h = 2) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.14), plank); m.position.set(x, h / 2, z); m.rotation.y = ry; g.add(m); };
-      wall(3.2, 0, -1.5, 0); wall(3, -1.6, 0, Math.PI / 2); wall(1.6, 1.6, -0.7, Math.PI / 2, 1.4);
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.1, 2.6), plank); roof.position.set(0, 1.95, -0.4); roof.rotation.x = 0.22; g.add(roof);
-      g.position.set(c.x, heightAt(c.x, c.z), c.z); g.rotation.y = rand(0, 6.28);
+      // Cabaña de troncos a medio caer: tres paredes en pie, una vencida, medio techo, chimenea de piedra.
+      const logs = new Builder(), planks = new Builder(), stones = new Builder();
+      const R = 0.115, STEP = 0.215, W = 2.0, D = 1.7, COURSES = 10;
+      const logX = (z, y, x0, x1) => logs.add(new THREE.CylinderGeometry(R * rand(0.9, 1.08), R * rand(0.9, 1.08), x1 - x0, 7).rotateZ(Math.PI / 2).translate((x0 + x1) / 2, y, z));
+      const logZ = (x, y, z0, z1) => logs.add(new THREE.CylinderGeometry(R * rand(0.9, 1.08), R * rand(0.9, 1.08), z1 - z0, 7).rotateX(Math.PI / 2).translate(x, y, (z0 + z1) / 2));
+      for (let i = 0; i < COURSES; i++) {
+        const y = R + i * STEP, o = 0.24;   // los troncos se cruzan y sobresalen en las esquinas
+        logX(-D, y, -W - o, W + o);                                   // fondo, entero
+        logZ(-W, y + STEP / 2, -D - o, D + o);                        // costado izquierdo, entero
+        if (i < 9 - Math.floor(i * 0.9)) logZ(W, y + STEP / 2, -D - o, D + o - i * 0.42);   // costado derecho: se viene abajo hacia el frente
+        if (i < 8) { logX(D, y, -W - o, -0.55); if (i < 6) logX(D, y, 0.55, W + o - i * 0.2); }   // frente, con el hueco de la puerta
+        else logX(D, y, -W - o, 0.9);                                 // dintel
+      }
+      // cimiento de piedra que baja hasta el suelo aunque el terreno no sea parejo
+      for (const [x0, z0, x1, z1] of [[-W, -D, W, -D], [-W, D, W, D], [-W, -D, -W, D], [W, -D, W, D]]) {
+        for (let t = 0; t <= 1.001; t += 0.125) stones.add(new THREE.BoxGeometry(rand(0.5, 0.62), 1.1, rand(0.34, 0.42)), new THREE.Matrix4().makeRotationY((x0 === x1 ? Math.PI / 2 : 0) + rand(-0.08, 0.08)).setPosition(x0 + (x1 - x0) * t, -0.52, z0 + (z1 - z0) * t));
+      }
+      planks.add(new THREE.BoxGeometry(W * 2, 1, D * 2).translate(0, -0.5, 0));   // relleno bajo el piso
+      // troncos caídos de la pared vencida
+      for (const [x, z, ry, rz] of [[2.9, 1.2, 0.5, 0.05], [3.3, 0.2, 1.2, 0.1], [2.5, 2.4, -0.3, 0]]) {
+        logs.add(new THREE.CylinderGeometry(R, R, 3.2, 7).rotateZ(Math.PI / 2), new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, ry, rz)).setPosition(x, R, z));
+      }
+      // techo a dos aguas: la falda del fondo sigue entera; de la del frente quedan los tirantes y algunas tablas
+      const top = COURSES * STEP + 0.05, ridge = top + 1.15, slope = Math.atan2(ridge - top, D + 0.3), len = Math.hypot(ridge - top, D + 0.3);
+      for (let i = 0; i <= 5; i++) {
+        const x = -W + (i / 5) * W * 2;
+        logs.add(new THREE.CylinderGeometry(0.05, 0.06, len + 0.3, 5).rotateX(Math.PI / 2 - slope).translate(x, (top + ridge) / 2, -(D + 0.3) / 2));
+        if (i !== 3 && i !== 4) logs.add(new THREE.CylinderGeometry(0.05, 0.06, len + 0.3, 5).rotateX(Math.PI / 2 + slope).translate(x, (top + ridge) / 2, (D + 0.3) / 2));
+      }
+      logs.add(new THREE.CylinderGeometry(0.07, 0.07, W * 2 + 0.5, 6).rotateZ(Math.PI / 2).translate(0, ridge, 0));
+      for (let i = 0; i < 9; i++) {
+        const z = -(D + 0.3) + (i + 0.5) * ((D + 0.3) / 9), y = top + (ridge - top) * ((i + 0.5) / 9) + 0.07;
+        planks.add(new THREE.BoxGeometry(W * 2 + 0.5, 0.035, (D + 0.3) / 9 + 0.03).rotateX(-slope).translate(rand(-0.04, 0.04), y, z));
+      }
+      for (const [i, x0, x1] of [[1, -2.2, -0.2], [2, -2.2, 0.4], [4, -2.2, -0.9], [6, -2.2, -1.3]]) {
+        const z = (D + 0.3) - (i + 0.5) * ((D + 0.3) / 9), y = top + (ridge - top) * ((i + 0.5) / 9) + 0.07;
+        planks.add(new THREE.BoxGeometry(x1 - x0, 0.035, (D + 0.3) / 9).rotateX(slope).translate((x0 + x1) / 2, y, z));
+      }
+      // piso de tablas, y el marco de la puerta
+      for (let i = 0; i < 9; i++) planks.add(new THREE.BoxGeometry(W * 2 - 0.3, 0.04, 0.34).translate(0, 0.03 + (i % 2) * 0.008, -D + 0.25 + i * 0.37));
+      for (const sx of [-0.55, 0.55]) planks.add(new THREE.BoxGeometry(0.1, 1.75, 0.16).translate(sx, 0.87, D));
+      planks.add(new THREE.BoxGeometry(0.85, 1.6, 0.05), new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0.12, 1.15, 0.2)).setPosition(-0.95, 0.75, D + 0.55));   // la puerta, descolgada
+      // chimenea de piedra contra la pared izquierda
+      for (let i = 0; i < 12; i++) {
+        const w = 0.78 - i * 0.022;
+        stones.add(new THREE.BoxGeometry(w * rand(0.92, 1.05), 0.3, w * rand(0.92, 1.05)), new THREE.Matrix4().makeRotationY(rand(-0.12, 0.12)).setPosition(-W - 0.42 + rand(-0.03, 0.03), 0.15 + i * 0.29, -0.3));
+      }
+      for (let i = 0; i < 5; i++) stones.add(new THREE.BoxGeometry(rand(0.2, 0.34), rand(0.14, 0.22), rand(0.2, 0.3)), new THREE.Matrix4().makeRotationY(rand(0, 3)).setPosition(-W - 0.9 + rand(-0.5, 0.3), 0.08, 0.5 + rand(-0.5, 0.9)));
+
+      const g = new THREE.Group(), plankMat = new THREE.MeshLambertMaterial({ map: tex.bark.map, color: 0xa89678 });
+      const parts = [new THREE.Mesh(logs.build(), barkMat), new THREE.Mesh(planks.build(), plankMat), new THREE.Mesh(stones.build(), rockMat)];
+      for (const m of parts) { m.receiveShadow = shadows; g.add(m); }
+      const rot = rand(0, 6.28), cs = Math.cos(rot), sn = Math.sin(rot);
+      g.position.set(c.x, heightAt(c.x, c.z) + 0.02, c.z); g.rotation.y = rot;
       still(g);
-      for (let i = -3; i <= 3; i++) for (const [lx, lz] of [[i * 0.5, -1.5], [-1.6, i * 0.5]]) { const wx2 = c.x + lx * Math.cos(g.rotation.y) + lz * Math.sin(g.rotation.y), wz2 = c.z - lx * Math.sin(g.rotation.y) + lz * Math.cos(g.rotation.y); addSolid(wx2, wz2, 0.28); }
-      const crate = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.4, 0.45).translate(0, 0.2, 0), plank); crate.castShadow = shadows;
-      addItem('crate', crate, c.x, c.z, {});
+      // paredes sólidas, menos el hueco de la puerta y el tramo caído
+      const solid = (lx, lz, r = 0.3) => addSolid(c.x + lx * cs + lz * sn, c.z - lx * sn + lz * cs, r);
+      for (let t = -W; t <= W; t += 0.5) { solid(t, -D); if (Math.abs(t) > 0.6) solid(t, D); }
+      for (let t = -D; t <= D; t += 0.5) { solid(-W, t); if (t < 0.3) solid(W, t); }
+      solid(-W - 0.42, -0.3, 0.5);
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.4, 0.45).translate(0, 0.22, 0), plankMat); crate.castShadow = shadows;
+      addItem('crate', crate, c.x + 0.9 * cs - 0.8 * sn, c.z - 0.9 * sn - 0.8 * cs, { y: 0 });
+      crate.position.y = heightAt(c.x, c.z) + 0.05; crate.rotation.y = rot + 0.3; crate.updateMatrix();
       places.cabin = c;
     }
     if (t) {
