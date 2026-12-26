@@ -192,11 +192,11 @@ export class Survival {
     const need = c.need || 1;   // dificultad
     const load = this.weight() / this.maxW();
     // Cada cosa se gasta por algo distinto: los carbohidratos con el esfuerzo, las proteínas cerrando heridas y con fiebre, las grasas con el frío.
-    const par = this.parasites > 0 ? 2 : 1;
+    const par = this.parasites > 0 ? 2 : 1, fever = this.fever;   // la fiebre se mira una vez por cuadro: el getter recorre las heridas
     s.carb = clamp(s.carb - (0.075 + (c.sprint ? 0.06 : 0) + (c.moving && load > 0.75 ? 0.02 : 0)) * need * par * dt);
-    s.prot = clamp(s.prot - (0.05 + Math.min(0.045, 0.015 * this.healing) + (this.fever ? 0.03 : 0)) * need * par * dt);
+    s.prot = clamp(s.prot - (0.05 + Math.min(0.045, 0.015 * this.healing) + (fever ? 0.03 : 0)) * need * par * dt);
     s.fat = clamp(s.fat - (0.035 + 0.03 * clamp((45 - s.warmth) / 20, 0, 1)) * need * par * dt);
-    s.thirst = clamp(s.thirst - (0.2 * need + (this.fever ? 0.1 : 0)) * dt);
+    s.thirst = clamp(s.thirst - (0.2 * need + (fever ? 0.1 : 0)) * dt);
     s.energy = clamp(s.energy - (c.moving ? (c.sprint ? 0.3 : 0.13) * (1 + (1 - c.day) * 0.45) : 0.08) * (1 + load * 0.5) * (s.carb < 25 ? 1.25 : 1) * dt);
 
     // Aliento: se gasta corriendo y vuelve al parar.
@@ -226,7 +226,7 @@ export class Survival {
     if (s.thirst < 25) ds -= 0.1;
     if (s.energy < 20) ds -= 0.15;
     if (s.warmth < 25) ds -= 0.1;
-    if (this.fever) ds -= 0.14;
+    if (fever) ds -= 0.14;
 
     // Heridas
     let healing = 0, sig = 0;

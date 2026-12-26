@@ -629,7 +629,7 @@ let panelT = 0;
 function openPanel(name, arg) {
   panelT = performance.now();
   for (const id of SECTIONS) $(id).hidden = id !== name;
-  $('book').hidden = !name;
+  $('book').hidden = !name; document.body.classList.toggle('reading', !!name);   // con la libreta abierta los avisos van encima de la hoja
   game.panel = name; game.bodyOpen = !!name; game.notesOpen = name === 'notes';
   if (name === 'body') drawBody();
   if (name === 'notes') {
@@ -1384,7 +1384,9 @@ function hud(dt) {
   // Los males se anotan en Saber la primera vez que aparecen, tengan o no etiqueta en pantalla.
   if (surv.condDirty) {
     surv.condDirty = false;
-    for (const c of surv.conditions(true)) if (!surv.known['a:' + c.id]) { surv.known['a:' + c.id] = 1; $('tab-know').classList.add('alert'); }
+    let fresh = false;
+    for (const c of surv.conditions(true)) if (!surv.known['a:' + c.id]) { surv.known['a:' + c.id] = 1; fresh = true; }
+    if (fresh) { if (game.panel === 'know') drawKnow(); else $('tab-know').classList.add('alert'); }   // si estás mirando Saber, se escribe ahí mismo
   }
   if (--needN <= 0) {
     needN = 5;

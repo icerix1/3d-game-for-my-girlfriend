@@ -354,3 +354,8 @@ body:not(.peek):not(.classic) #macros.low #macro-legend li:not(.low) { display: 
 /* Con el reloj arriba la columna de la izquierda es más alta: los mensajes van debajo (vertical) o al costado (apaisado), no encima. */
 @media (max-width: 520px) { body.peek #msgs, body.classic #msgs { top: 36%; } }
 @media (pointer: coarse) and (max-height: 480px) { body.peek #msgs, body.classic #msgs { padding: 0 72px 0 284px; } }
+/* Apaisado, la pista caía sobre "Cordura" y "Aliento" justo la primera vez que mirás el reloj: va a la derecha de la columna. */
+@media (pointer: coarse) and (max-height: 480px) { #hint { left: calc(50% + 106px); width: min(430px, calc(100vw - 372px)); } }
+/* Con la libreta abierta los avisos quedaban detrás de la hoja ("Anotado: …" al comer desde la mochila): van encima, con fondo oscuro para leerse sobre el papel. */
+body.reading #pops { z-index: 11; }
+body.reading #pops span { background: rgba(13,16,11,.88); padding: 3px 12px; border-radius: 3px; }
