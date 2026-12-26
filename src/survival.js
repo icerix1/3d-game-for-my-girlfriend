@@ -11,7 +11,7 @@ export const ITEMS = {
   nuez: { name: 'Nueces', w: 0.05 }, raiz: { name: 'Raíces', w: 0.2 }, raizC: { name: 'Raíces asadas', w: 0.2 }, huevo: { name: 'Huevos', w: 0.1 }, huevoC: { name: 'Huevos asados', w: 0.1 },
   carne: { name: 'Carne cruda', w: 0.5 }, carneC: { name: 'Carne asada', w: 0.5 }, ahumado: { name: 'Ahumado', w: 0.3 },
   pescado: { name: 'Pescado crudo', w: 0.4 }, pescadoC: { name: 'Pescado asado', w: 0.4 }, hongo: { name: 'Hongos', w: 0.05 }, hongoC: { name: 'Hongos asados', w: 0.05 },
-  carbon: { name: 'Carbón', w: 0.1 },
+  carbon: { name: 'Carbón', w: 0.1 }, fibra: { name: 'Fibras', w: 0.05 }, cordel: { name: 'Cordel', w: 0.1 },
 };
 for (const sp of SPECIES) ITEMS[sp.id] = { name: sp.name, w: 0.05 };
 // Qué especie hace qué en este bosque (cambia con la semilla).
@@ -42,6 +42,9 @@ export const AILMENTS = {
   picaduras: ['Picaduras', 'Pican. Cuesta dormir y te ponen nervioso.', 'Se van solas en un rato. Una hierba machacada las calma antes.'],
 };
 const EMPTY = 'No te queda nada: perdés salud.';
+// Cuántos usos aguanta cada herramienta. El hacha no se rompe: pierde el filo y se afila con una piedra.
+export const WEAR = { filo: 25, lanza: 14, lanzaPunta: 30, hacha: 80 };
+const WEAR_MSG = { filo: 'El filo está por partirse.', lanza: 'La lanza está astillada. No aguanta mucho más.', hacha: 'El hacha casi no corta.' };
 
 export class Survival {
   constructor(msg) {
@@ -50,7 +53,7 @@ export class Survival {
     // El hambre ya no es una barra: queda como promedio de las tres, solo para el código y las partidas de antes.
     Object.defineProperty(this.stats, 'hunger', { enumerable: false, configurable: true, get() { return (this.prot + this.carb + this.fat) / 3; }, set(v) { this.prot = this.carb = this.fat = clamp(v); } });
     this.inv = { palo: 0, lena: 0, yesca: 0, hoja: 0, hierba: 0, pila: 0, piedra: 0, antorcha: 0, pescado: 0, pescadoC: 0, hongo: 0, hongoC: 0, nuez: 0, raiz: 0, raizC: 0, huevo: 0, huevoC: 0, carne: 0, carneC: 0, ahumado: 0,
-      flor: 0, bayab: 0, helecho: 0, repisa: 0, espiga: 0, berro: 0, carbon: 0 };
+      flor: 0, bayab: 0, helecho: 0, repisa: 0, espiga: 0, berro: 0, carbon: 0, fibra: 0, cordel: 0 };
     this.tools = { filo: false, lanza: false, poncho: false, manta: false, bolsa: false, hacha: false, brujula: false, cantimplora: false };
     this.canteen = 0;           // tragos de agua buena en la cantimplora (hasta 3)
     this.fresh = {};            // cuánto le queda a cada comida fresca antes de echarse a perder
@@ -71,6 +74,12 @@ export class Survival {
     this.onLearn = null;        // (sp) => … lo pone main: anota para qué sirve la especie
     // Tobillo torcido: sin entablillar / con o sin tablilla. Campos y no getters: main los lee en cada cuadro.
     this.sprained = false; this.limping = false;
+    // Usos que le quedan a cada herramienta. Solo cuenta mientras la tenés, y cada vez que la hacés o la encontrás vuelve a estar entera.
+    this.wear = { filo: WEAR.filo, lanza: WEAR.lanza, hacha: WEAR.hacha };
+    this.wearMax = { filo: WEAR.filo, lanza: WEAR.lanza, hacha: WEAR.hacha };
+    this.spearTip = false;      // la lanza tiene punta de piedra: aguanta más y acierta más
+    this.seen = {};             // materiales y herramientas que alguna vez tuviste en la mano: con eso se anotan las recetas
+    this.onBreak = null;        // (k) => … lo pone main: la herramienta k llegó a cero
   }
 
   weight() { let w = this.can ? 0.4 : 0; for (const k in this.inv) w += this.inv[k] * ITEMS[k].w; return w; }
@@ -79,6 +88,23 @@ export class Survival {
   add(k, n = 1) {
     if (this.weight() + ITEMS[k].w * n > this.maxW() + 0.001) { this.msg('No podés cargar más peso.'); return false; }
     this.inv[k] += n; if (this.onAdd) this.onAdd(k, n); return true;
+  }
+  // Gasta n usos de una herramienta. Avisa cuando le queda poco y cuando se rompe. Devuelve si todavía servía.
+  useTool(k, n = 1) {
+    if (!this.tools[k] || this.wear[k] <= 0) return false;
+    const before = this.wear[k], left = this.wear[k] = Math.max(0, before - n);
+    if (left > 0) { if (before > 3 && left <= 3) this.msg(WEAR_MSG[k]); return true; }
+    if (k === 'filo') { this.tools.filo = false; this.msg('Se te partió el filo. Con dos piedras hacés otro.'); }
+    else if (k === 'lanza') { this.tools.lanza = false; this.spearTip = false; this.wearMax.lanza = WEAR.lanza; this.msg('La lanza se quebró. Hay que hacer otra.'); }
+    else this.msg('El hacha perdió el filo. Con una piedra se afila.');
+    if (this.onBreak) this.onBreak(k);
+    return true;
+  }
+  // Cómo está la herramienta, en una palabra (nada si está casi entera). Lanza y hacha van en femenino.
+  wearWord(k) {
+    const r = this.wear[k] / this.wearMax[k], f = k !== 'filo';
+    if (k === 'hacha' && this.wear.hacha <= 0) return 'sin filo';
+    return r > 0.6 ? '' : r > 0.3 ? (f ? 'usada' : 'usado') : r > 0.12 ? (f ? 'gastada' : 'gastado') : 'por romperse';
   }
   invText() {
     const parts = Object.keys(this.inv).filter((k) => this.inv[k] > 0).map((k) => `${ITEMS[k].name} ${this.inv[k]}`);
@@ -194,7 +220,8 @@ export class Survival {
   // Guardado: todo lo que hace falta para retomar la partida.
   save() {
     return { stats: { ...this.stats }, inv: { ...this.inv }, tools: { ...this.tools }, can: this.can, wounds: this.wounds, poison: this.poison, parasites: this.parasites,
-      poisonIn: this.poisonIn || 0, parasiteIn: this.parasiteIn || 0, wet: this.wet, toxicMush: this.toxicMush, chill: this.chill, fresh: this.fresh, ember: this.ember, canteen: this.canteen, known: this.known, pep: this.pep, suspect: this.suspect };
+      poisonIn: this.poisonIn || 0, parasiteIn: this.parasiteIn || 0, wet: this.wet, toxicMush: this.toxicMush, chill: this.chill, fresh: this.fresh, ember: this.ember, canteen: this.canteen, known: this.known, pep: this.pep, suspect: this.suspect,
+      wear: { ...this.wear }, wearMax: { ...this.wearMax }, spearTip: this.spearTip, seen: this.seen };
   }
   load(d) {
     // Partidas de antes: tenían una sola barra de hambre; las tres arrancan de ese valor.
@@ -205,6 +232,9 @@ export class Survival {
     this.can = d.can; this.wounds = d.wounds || []; this.poison = d.poison; this.parasites = d.parasites;
     this.poisonIn = d.poisonIn; this.parasiteIn = d.parasiteIn; this.wet = d.wet; this.toxicMush = d.toxicMush || 0; this.chill = d.chill || 0; this.fresh = d.fresh || {}; this.ember = d.ember || 0; this.canteen = d.canteen || 0; this.dirty = true;
     this.pep = d.pep || 0; this.suspect = d.suspect ?? -1;
+    // Partidas de antes: las herramientas cargan enteras. seen === null avisa a main que tiene que armarlo con lo que llevás.
+    this.wear = Object.assign({ filo: WEAR.filo, lanza: WEAR.lanza, hacha: WEAR.hacha }, d.wear); Object.assign(this.wearMax, d.wearMax);
+    this.spearTip = !!d.spearTip; this.seen = d.seen || null;
     this.limping = this.wounds.some((w) => w.type === 'sprain'); this.sprained = this.wounds.some((w) => w.type === 'sprain' && !w.bandaged);
   }
   // Dormir baja la fiebre y limpia el estómago.

@@ -377,3 +377,5 @@ body.reading #pops span { background: rgba(13,16,11,.88); padding: 3px 12px; bor
   #sheet { bottom: 12px; right: 250px; max-height: calc(100dvh - 24px); }
   #quick { flex-direction: row; }
 }
+/* Receta recién anotada: el aro de la libreta en verde hasta que abrís la mochila. */
+#q-book.new svg.ring circle { stroke: var(--moss); }

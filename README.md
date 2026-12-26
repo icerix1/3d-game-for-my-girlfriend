@@ -46,6 +46,8 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
 - El suelo acompaña: pasto en los claros, agujas bajo las coníferas y hojarasca
   bajo los árboles de hoja ancha.
 - Laguna, arroyo, senderos, troncos caídos, tocones y campamentos abandonados.
+- Juncos en la orilla de la laguna y a lo largo del arroyo: se cortan parado
+  en tierra firme y vuelven a crecer.
 - Ciclo de día y noche (el día dura 15 minutos y la noche 10; se empieza a las 6:40, con el sol ya arriba) y clima: despejado, nublado,
   lluvia y tormenta con relámpagos. Niebla más densa al amanecer.
 - Animales inofensivos: pájaros que salen volando, un ciervo que huye,
@@ -114,6 +116,21 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
   filo), antorcha (1 palo y 1 yesca) y pilas de piedras para marcar el camino.
 - El filo evita astillarte al juntar leña. La lanza sirve para pescar en la
   laguna (K); pican más al amanecer y al atardecer.
+- Los juncos dan fibras (una más si tenés con qué cortar). Dos fibras, o tres
+  de yesca, se trenzan en un cordel.
+- Las recetas nuevas no están desde el principio: se anotan solas cuando
+  tuviste sus materiales en la mano, y el aro de la libreta se pone verde. La
+  lista muestra primero lo que podés hacer ahora y después el resto por rubro:
+  fuego, herramientas, campamento, agua y comida, abrigo.
+- Las herramientas se gastan. El filo aguanta 25 usos (uno por leño, dos por
+  lanza, tres por trampa de peces) y la lanza 14 (cada tiro y cada intento de
+  pesca); después se rompen. La mochila dice cómo viene cada una: usada,
+  gastada, por romperse.
+- Lanza con punta de piedra (1 palo, 1 piedra, 1 cordel y tener un filo):
+  aguanta 30 usos y acierta más, cazando y pescando.
+- El hacha no se rompe: a los 80 golpes pierde el filo (vuelve a dar un leño
+  por golpe y, si tampoco tenés filo de piedra, te podés astillar) y se afila
+  con una piedra.
 - La antorcha se enciende en una fogata (X), alumbra menos que la linterna y
   se consume, pero no gasta pilas. Ocupa la misma mano que la linterna.
 - En la fogata se asan pescado y hongos (K): asados alimentan mucho más.
@@ -213,7 +230,8 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
   - Cabaña: una **brújula** (cinta de rumbos arriba; marca la ruta y otros
     lugares cuando ya sabés dónde quedan), además de la manta.
   - Camioneta: una **mochila grande** (cargás 15 kg en vez de 10).
-  - Puesto de caza: un **hacha** (cada tronco da el doble de leña, sin astillas).
+  - Puesto de caza: un **hacha** (cada tronco da el doble de leña, sin astillas,
+    mientras tenga filo).
   - Aljibe: una **cantimplora** (tres tragos de agua buena; se llena en el
     aljibe, en el colector de lluvia o con agua hervida de la lata).
   - Torre: dibuja el mapa entero.

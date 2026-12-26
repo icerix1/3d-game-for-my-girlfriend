@@ -66,11 +66,11 @@ export function createPrey(scene, shadows) {
       }
       api.near = near;
     },
-    // Lanzazo: más fácil cuanto más cerca. Devuelve el tipo de animal si acertaste.
-    hunt() {
+    // Lanzazo: más fácil cuanto más cerca (bonus: lo que suma la punta de piedra). Devuelve el tipo de animal si acertaste.
+    hunt(bonus = 0) {
       const n = api.near;
       if (!n) return null;
-      const hit = Math.random() < (n.d < 3 ? 0.8 : n.d < 4.5 ? 0.55 : 0.3);
+      const hit = Math.random() < (n.d < 3 ? 0.8 : n.d < 4.5 ? 0.55 : 0.3) + bonus;
       if (hit) { n.a.state = 'gone'; n.a.t = rnd(40, 90); n.a.mesh.visible = false; api.near = null; return n.a.kind; }
       n.a.state = 'flee'; n.a.t = 5; n.a.dir = Math.random() * 6.283;
       return false;

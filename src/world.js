@@ -741,6 +741,29 @@ export function createWorld(scene, tex, Q) {
     counts.push(items.length);
   }
 
+  // ---------- Juncos: en la orilla de la laguna y a lo largo del arroyo. Se cortan para sacar fibra. ----------
+  {
+    const rr3 = mulberry32(7331 + WORLD.seed), reedGeo = grassGeometry(ATLAS.dry, 4);
+    const reed = (x, z) => {
+      const m = new THREE.Mesh(reedGeo, plantMat);
+      m.scale.set(1.1, 2.6, 1.1); m.rotation.y = rr3() * 6.283; m.castShadow = false;
+      addItem('reed', m, x, z, { full: true, regrow: 0 });
+    };
+    // Se cortan parado en tierra firme (desde el agua mandan beber y pescar): tiene que haberla a menos de 2 m, bien dentro del alcance.
+    const bank = (x, z) => { for (let a = 0; a < 6.2; a += 0.785) for (const d of [1, 2]) if (waterDepth(x + Math.cos(a) * d, z + Math.sin(a) * d) < -0.32) return true; return false; };
+    // Laguna: sobre la línea del agua (para eso waterDepth no sirve: fuera del radio devuelve -99).
+    for (let n = 0, made = 0; n < 60 && made < 16; n++) {
+      const a = rr3() * 6.283, r = WORLD.pond.r - 7 + rr3() * 4.5, x = WORLD.pond.x + Math.cos(a) * r, z = WORLD.pond.z + Math.sin(a) * r, h = heightAt(x, z) - WORLD.waterY;
+      if (h > -0.15 && h < 0.5 && bank(x, z)) { reed(x, z); made++; }
+    }
+    // Arroyo: a un par de metros de la corriente, fuera del agua. Solo dentro de lo que se puede caminar.
+    for (let n = 0, made = 0; n < 120 && made < 20; n++) {
+      const q = STREAM.pts[Math.floor(rr3() * STREAM.pts.length)], a = rr3() * 6.283, d = 2.2 + rr3() * 2.3, x = q.x + Math.cos(a) * d, z = q.z + Math.sin(a) * d, h = lineDist(STREAM, x, z, 6);
+      if (h && h.d >= 2 && h.d <= 4.6 && waterDepth(x, z) < 0.05 && pondDist(x, z) > WORLD.pond.r + 2 && Math.hypot(x, z) < WORLD.radius - 6 && bank(x, z)) { reed(x, z); made++; }
+    }
+    counts.push(items.length);
+  }
+
   // La ruta: una cinta de asfalto gastado con postes al costado.
   {
     // Se arma con muchos tramos cortos y varias franjas a lo ancho para que copie el relieve

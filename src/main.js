@@ -8,7 +8,7 @@ import { loadTextures, ATLAS } from './textures.js';
 import { createFireFX, createPost, createRain, createFireflies, createFootprints } from './fx.js';
 import { U } from './vegetation.js';
 import { Weather } from './weather.js';
-import { Survival, renderBody, bodySummary, ITEMS, NUTRI, MACROS, AILMENTS } from './survival.js';
+import { Survival, renderBody, bodySummary, ITEMS, NUTRI, MACROS, AILMENTS, WEAR } from './survival.js';
 import { createHands } from './hands.js';
 import { createFauna } from './fauna.js';
 import { createPrey } from './prey.js';
@@ -117,7 +117,7 @@ function pop(text, cls = '') {
   setTimeout(() => el.remove(), 1500);
 }
 function flash(kind) { const el = $('flash'); el.className = ''; void el.offsetWidth; el.className = kind; }
-const SOUND_OF = { palo: 'wood', lena: 'wood', antorcha: 'wood', yesca: 'leaf', hoja: 'leaf', hierba: 'leaf', piedra: 'stone', pila: 'metal', carbon: 'stone' };
+const SOUND_OF = { palo: 'wood', lena: 'wood', antorcha: 'wood', yesca: 'leaf', hoja: 'leaf', hierba: 'leaf', piedra: 'stone', pila: 'metal', carbon: 'stone', fibra: 'leaf', cordel: 'leaf' };
 for (const sp of SPECIES) SOUND_OF[sp.id] = 'leaf';
 // Encontrar algo que cambia cómo jugás: se anuncia aparte, con su tono.
 function reward(name, text) { pop(name, 'big'); audio.sting(); buzz([30, 60, 30]); if (text) msg(text); }
@@ -144,6 +144,8 @@ surv.onLearn = (sp) => {
   if (left.length === 1) surv.known['p' + left[0]] = 2;
   pop('Aprendiste: ' + SPECIES[sp].name, 'big'); audio.sting(); $('tab-know').classList.add('alert');
 };
+// Una herramienta llegó a cero. El hacha no se rompe (pierde el filo): suena y vibra igual, pero sin el cartel.
+surv.onBreak = (k) => { if (k !== 'hacha') pop('Se rompió', 'big'); audio.grab('wood'); buzz([40, 30, 40]); actionSig = ''; };
 const weather = new Weather(params.get('clima'));
 weather.onThunder = (far) => audio.thunder(far);
 const fauna = createFauna(scene, audio);
@@ -300,7 +302,7 @@ const inPond = () => Math.hypot(player.pos.x - WORLD.pond.x, player.pos.z - WORL
 const USE_LABEL = {
   crate: 'Abrir el cajón', tower: 'Subir a la torre', truck: 'Revisar la camioneta', well: 'Sacar agua del aljibe', blind: 'Subir al puesto', graves: 'Mirar las cruces', radio: 'Revisar la caseta', last: 'Revisar el campamento', stone: 'Agarrar piedra', nut: 'Juntar nueces', root: 'Arrancar raíz', nest: 'Sacar los huevos',
   stick: 'Agarrar palo', bush: 'Comer bayas', mushroom: 'Juntar hongos', tinder: 'Juntar pasto seco (yesca)',
-  leaf: 'Cortar hojas', herb: 'Juntar hierba', can: 'Agarrar lata', pack: 'Revisar mochila', log: 'Juntar leña', water: 'Beber',
+  leaf: 'Cortar hojas', reed: 'Cortar juncos', herb: 'Juntar hierba', can: 'Agarrar lata', pack: 'Revisar mochila', log: 'Juntar leña', water: 'Beber',
 };
 // Plantas: el botón dice lo que sabés de ella. Corto, porque en el celular es un botón redondo.
 function useLabel(t) {
@@ -532,16 +534,17 @@ function doAction(id) {
       }, RAW[raw][1]);
     } else if (surv.tools.lanza && prey.near && prey.near.d < 6 && !(target && target.type === 'water')) {
       game.fishing = true; hands.thrust(); setTimeout(() => { game.fishing = false; }, 520);
-      const got = prey.hunt();
+      const got = prey.hunt(surv.spearTip ? 0.1 : 0); surv.useTool('lanza');
       if (got) { kick(0.03); buzz([15, 30, 45]); if (surv.add('carne')) { gotMeat(); msg(got === 'rabbit' ? 'Le diste al conejo.' : 'Le diste a la perdiz.'); setTimeout(() => hands.take('meat'), 560); } }
       else msg('Erraste. Salió disparado.');
     } else if (target && target.type === 'water' && surv.tools.lanza && inPond()) {
       game.fishing = true;
       startBusy('Pescando…', 6, () => {
+        const tip = surv.spearTip; surv.useTool('lanza');   // el intento gasta la lanza, salga o no
         hands.thrust(); setTimeout(() => { game.fishing = false; }, 420);
         surv.wet = Math.max(surv.wet, 0.5);
         const good = (game.time > 5 && game.time < 8.5) || (game.time > 17 && game.time < 20.5);   // pican más al amanecer y al atardecer
-        if (Math.random() < (good ? 0.7 : 0.42)) { kick(0.03); buzz([15, 30, 45]); if (surv.add('pescado')) { hands.take('fish'); msg('Ensartaste uno.'); } }
+        if (Math.random() < (good ? 0.7 : 0.42) + (tip ? 0.08 : 0)) { kick(0.03); buzz([15, 30, 45]); if (surv.add('pescado')) { hands.take('fish'); msg('Ensartaste uno.'); } }
         else msg('Se te escapó.');
       });
     }
@@ -612,7 +615,7 @@ function doAction(id) {
       break;
     case 'blind':
       if (game.docs.includes('blind')) { msg('Desde acá arriba no se ve a nadie.'); break; }
-      startBusy('Subiendo al puesto…', 3, () => { surv.tools.hacha = true; if (!surv.tools.filo) surv.tools.filo = true; else surv.add('hierba', 2); reward('Hacha', 'Clavada en un poste hay un hacha de mano. Con ella cada tronco rinde el doble de leña.'); stats.sanity = clamp(stats.sanity - 5); diary('Un puesto de caza. Quien lo usó dejó un hacha y una libreta que prefiero no releer.'); findDoc('blind'); });
+      startBusy('Subiendo al puesto…', 3, () => { surv.tools.hacha = true; surv.wear.hacha = WEAR.hacha; if (!surv.tools.filo) { surv.tools.filo = true; surv.wear.filo = WEAR.filo; } else surv.add('hierba', 2); reward('Hacha', 'Clavada en un poste hay un hacha de mano. Con ella cada tronco rinde el doble de leña.'); stats.sanity = clamp(stats.sanity - 5); diary('Un puesto de caza. Quien lo usó dejó un hacha y una libreta que prefiero no releer.'); findDoc('blind'); });
       break;
     case 'graves':
       if (game.docs.includes('graves')) { msg('No hay nada más que mirar. Mejor irse.'); break; }
@@ -646,13 +649,20 @@ function doAction(id) {
       if (!surv.add('hoja', 3)) break;
       it.full = false; it.regrow = HOUR * 20; it.mesh.scale.multiplyScalar(0.5); it.mesh.updateMatrix(); audio.pickup(); hands.take('leaf', at);
       break;
-    case 'log':
+    case 'reed':   // con algo que corte sale una fibra más
+      if (!surv.add('fibra', surv.tools.filo || surv.tools.hacha ? 3 : 2)) break;
+      it.full = false; it.regrow = 400; it.mesh.scale.multiplyScalar(0.5); it.mesh.updateMatrix(); audio.pickup(); hands.take('tinder', at);
+      break;
+    case 'log': {
       if (it.left <= 0) { msg('A este tronco no le queda leña suelta.'); break; }
       if (!surv.add('lena')) break;
-      if (surv.tools.hacha) { surv.add('lena'); kick(0.02); }   // con el hacha, dos leños por golpe
+      // Con el hacha afilada, dos leños por golpe. Sin filo en el hacha corta el filo de piedra, y sin ninguno de los dos te podés astillar.
+      const sharp = surv.tools.hacha && surv.wear.hacha > 0, edge = sharp || surv.tools.filo;
+      if (sharp) { surv.add('lena'); kick(0.02); surv.useTool('hacha'); } else if (surv.tools.filo) surv.useTool('filo');
       it.left--; audio.pickup(); hands.take('log', at);
-      if (!surv.tools.filo && !surv.tools.hacha && Math.random() < 0.12) { surv.hurt('cut', false); msg('Te clavaste una astilla en el brazo.'); }
+      if (!edge && Math.random() < 0.12) { surv.hurt('cut', false); msg('Te clavaste una astilla en el brazo.'); }
       break;
+    }
     case 'can':
       if (surv.can) { msg('Ya tenés una lata.'); break; }
       surv.can = 'vacia'; it.alive = false; hands.take('can', at, grab);
@@ -724,7 +734,7 @@ function openPanel(name, arg) {
     noteGlitch = stats.sanity < 35 && !(arg && arg.page !== undefined) && Math.random() < 0.6;
     drawNotes();
   }
-  if (name === 'pack') drawPack();
+  if (name === 'pack') { drawPack(); $('q-book').classList.remove('new'); }
   if (name === 'know') { drawKnow(); $('tab-know').classList.remove('alert'); }
   if (name === 'diary') drawDiary();
   if (name) lastTab = name === 'notes' && noteTab === 'mapa' ? 'map' : name;
@@ -937,8 +947,8 @@ function drawMap() {
 const RECIPES = [
   ['Fogata', '3 palos', () => inv.palo >= 3, () => { openPanel(null); doAction('fire'); }],
   ['Refugio', '6 palos y 6 hojas', () => inv.palo >= 6 && inv.hoja >= 6, () => { openPanel(null); doAction('shelter'); }],
-  ['Filo de piedra', '2 piedras', () => inv.piedra >= 2 && !surv.tools.filo, () => { inv.piedra -= 2; surv.tools.filo = true; msg('Tallaste un filo. Cortar leña ya no te lastima.'); }],
-  ['Lanza', '1 palo, y tener un filo', () => inv.palo >= 1 && surv.tools.filo && !surv.tools.lanza, () => { inv.palo--; surv.tools.lanza = true; msg('Afilaste una lanza. Sirve para pescar en la laguna.'); }],
+  ['Filo de piedra', '2 piedras', () => inv.piedra >= 2 && !surv.tools.filo, () => { inv.piedra -= 2; surv.tools.filo = true; surv.wear.filo = WEAR.filo; msg('Tallaste un filo. Cortar leña ya no te lastima.'); }],
+  ['Lanza', '1 palo, y tener un filo', () => inv.palo >= 1 && surv.tools.filo && !surv.tools.lanza, () => { inv.palo--; surv.tools.lanza = true; surv.wear.lanza = surv.wearMax.lanza = WEAR.lanza; surv.spearTip = false; surv.useTool('filo', 2); msg('Afilaste una lanza. Sirve para pescar en la laguna.'); }],
   ['Antorcha', '1 palo y 1 yesca', () => inv.palo >= 1 && inv.yesca >= 1, () => { inv.palo--; inv.yesca--; inv.antorcha++; msg('Armaste una antorcha. Se enciende en una fogata.'); }],
   ['Pila de piedras', '3 piedras', () => inv.piedra >= 3, () => {
     inv.piedra -= 3; world.addCairn(player.pos.x + fwd.x * 1.6, player.pos.z + fwd.z * 1.6, true);
@@ -951,7 +961,7 @@ RECIPES.push(
   ['Cama de hojas', '4 hojas, dentro de tu refugio', () => inv.hoja >= 4 && !!hereShelter(), () => { inv.hoja -= 4; world.upgradeShelter(hereShelter(), 'bed'); msg('Con cama se descansa más y mejor.'); }, () => { const h = hereShelter(); return !h || h.bed; }],
   ['Pared de ramas', '4 palos, dentro de tu refugio', () => inv.palo >= 4 && !!hereShelter(), () => { inv.palo -= 4; world.upgradeShelter(hereShelter(), 'wall'); msg('La pared corta el viento: ahí adentro hace menos frío.'); }, () => { const h = hereShelter(); return !h || h.wall; }],
   ['Trampa de peces', '4 palos y un filo, con los pies en el arroyo', () => inv.palo >= 4 && surv.tools.filo && inStream(), () => {
-    inv.palo -= 4; world.buildRig('trap', player.pos.x, player.pos.z);
+    inv.palo -= 4; world.buildRig('trap', player.pos.x, player.pos.z); surv.useTool('filo', 3);
     openPanel(null); msg('Dejaste la trampa en la corriente. Volvé en unas horas.');
   }, () => !surv.tools.filo],
   ['Colector de lluvia', '2 palos y 4 hojas', () => inv.palo >= 2 && inv.hoja >= 4 && waterDepth(player.pos.x + fwd.x * 1.5, player.pos.z + fwd.z * 1.5) < -0.2, () => {
@@ -969,6 +979,38 @@ RECIPES.push(['Trampa de lazo', '2 palos y 2 hojas, en tierra seca', () => inv.p
   inv.palo -= 2; inv.hoja -= 2; world.buildRig('snare', player.pos.x + fwd.x * 1.5, player.pos.z + fwd.z * 1.5);
   openPanel(null); msg('Dejaste el lazo. Alejate: mientras estés cerca no cae nada.');
 }]);
+// Rubros de la lista, en el orden en que se muestran. Las recetas de siempre están anotadas desde el principio.
+const CATS = ['Fuego', 'Herramientas', 'Campamento', 'Agua y comida', 'Abrigo'];
+{
+  const CAT_OF = { Fogata: 0, Antorcha: 0, 'Filo de piedra': 1, Lanza: 1, 'Pila de piedras': 1, Refugio: 2, 'Cama de hojas': 2, 'Pared de ramas': 2, 'Trampa de peces': 3, 'Colector de lluvia': 3, 'Trampa de lazo': 3, 'Filtrar el agua': 3, 'Poncho de hojas': 4 };
+  for (const r of RECIPES) r.cat = CATS[CAT_OF[r[0]]];
+}
+// Receta nueva: mats se descuenta solo. req son las cosas que hay que haber tenido en la mano para que se anote (si no se dice, los materiales).
+function recipe(name, cat, need, mats, o = {}) {
+  const ok = () => Object.keys(mats).every((k) => inv[k] >= mats[k]) && (!o.ok || o.ok());
+  const go = () => { for (const k in mats) inv[k] -= mats[k]; o.run(); };
+  const run = () => { if (o.busy) { openPanel(null); startBusy(o.busy[0], o.busy[1], () => { if (ok()) go(); }); } else go(); };
+  const r = [name, need, ok, run, o.hide]; r.cat = cat; r.mats = mats; r.req = o.req || Object.keys(mats); RECIPES.push(r);
+}
+// El cordel entra por surv.add para que se note cuando termina de trenzarse (los materiales ya se descontaron: siempre hay lugar).
+recipe('Cordel', 'Herramientas', '2 fibras', { fibra: 2 }, { busy: ['Trenzando…', 3], run: () => { surv.add('cordel'); } });
+recipe('Cordel de pasto', 'Herramientas', '3 de yesca', { yesca: 3 }, { req: ['fibra'], busy: ['Trenzando…', 4], run: () => { surv.add('cordel'); } });
+recipe('Lanza con punta de piedra', 'Herramientas', '1 palo, 1 piedra y 1 de cordel, y tener un filo', { palo: 1, piedra: 1, cordel: 1 }, { req: ['cordel', 'piedra', 'filo'], ok: () => surv.tools.filo, hide: () => surv.spearTip && surv.tools.lanza, run: () => {
+  surv.tools.lanza = true; surv.spearTip = true; surv.wear.lanza = surv.wearMax.lanza = WEAR.lanzaPunta; surv.useTool('filo', 2); msg('La punta de piedra aguanta más y entra mejor.');
+} });
+recipe('Afilar el hacha', 'Herramientas', '1 piedra', { piedra: 1 }, { req: ['hacha'], hide: () => !surv.tools.hacha || surv.wear.hacha > WEAR.hacha * 0.5, busy: ['Afilando…', 4], run: () => { surv.wear.hacha = WEAR.hacha; msg('El hacha volvió a cortar.'); } });
+// Tener algo en la mano por primera vez: se anotan las recetas que ya tienen todo lo suyo visto. silent: al cargar una partida de antes, sin avisos.
+function see(k, silent) {
+  surv.seen[k] = 1;
+  let n = 0, one = '';
+  for (const r of RECIPES) {
+    if (!r.req || surv.known['r:' + r[0]] || !r.req.every((q) => surv.seen[q])) continue;
+    surv.known['r:' + r[0]] = 1; n++; one = r[0];
+  }
+  if (!n || silent) return;
+  pop(n === 1 ? 'Anotaste: ' + one : 'Anotaste ' + n + ' cosas para fabricar', 'big');
+  audio.pickup(); $('q-book').classList.add('new');
+}
 // La carne y el pescado frescos se echan a perder; se anota cuándo los conseguiste.
 function gotMeat() { surv.fresh.carne = Math.max(surv.fresh.carne || 0, 0) || FRESH; }
 const FRESH = 1500;   // un día entero de juego
@@ -1014,7 +1056,8 @@ function drawPack() {
     box.appendChild(b);
   };
   const head = (t) => { const h = document.createElement('h3'); h.textContent = t; box.appendChild(h); };
-  const tools = [surv.tools.filo && 'filo de piedra', surv.tools.lanza && 'lanza', surv.tools.hacha && 'hacha (doble leña por tronco)', surv.tools.bolsa && 'mochila grande (15 kg)', surv.tools.brujula && 'brújula', surv.tools.cantimplora && `cantimplora (${surv.canteen}/3)`, surv.tools.manta && 'manta', surv.tools.poncho && 'poncho'].filter(Boolean);
+  const worn = (k) => { const w = surv.wearWord(k); return w ? ' (' + w + ')' : ''; }, dull = surv.wear.hacha <= 0, wa = surv.wearWord('hacha');
+  const tools = [surv.tools.filo && 'filo de piedra' + worn('filo'), surv.tools.lanza && (surv.spearTip ? 'lanza con punta de piedra' : 'lanza') + worn('lanza'), surv.tools.hacha && (dull ? 'hacha (sin filo)' : 'hacha (doble leña por tronco' + (wa ? ', ' + wa : '') + ')'), surv.tools.bolsa && 'mochila grande (15 kg)', surv.tools.brujula && 'brújula', surv.tools.cantimplora && `cantimplora (${surv.canteen}/3)`, surv.tools.manta && 'manta', surv.tools.poncho && 'poncho'].filter(Boolean);
   // Arriba de todo, lo que el cuerpo pide y lo que hay para comer: se come muchas veces por día y en el celular no puede quedar debajo de las recetas.
   for (const el of $('pack-macros').children) { const v = stats[el.dataset.k]; el.classList.toggle('low', v < 25); el.lastChild.firstChild.style.width = Math.round(v) + '%'; }
   const foods = FOODS.filter(([k]) => inv[k] > 0);
@@ -1037,11 +1080,20 @@ function drawPack() {
       msg(ok ? 'Tragaste el carbón molido. El estómago afloja.' : 'Tragaste carbón. No te hizo nada.');
     }, 'Tragar');
   }
-  head('Fabricar');
-  for (const [name, need, ok, run, hide] of RECIPES) {
-    if (hide && hide()) continue;
-    const done = (name === 'Filo de piedra' && surv.tools.filo) || (name === 'Lanza' && surv.tools.lanza);
-    if (!done) row(name, need, ok(), run, 'Hacer');
+  // Lo que se fabrica: primero lo que podés hacer ya, después el resto por rubro. Las recetas con req aparecen recién cuando se anotaron.
+  // Dentro de cada grupo se respeta el orden de RECIPES: una receta de siempre va antes que una nueva que comparte una palabra con ella.
+  const can = [], rest = [];
+  for (const r of RECIPES) {
+    const name = r[0];
+    if ((r.req && !surv.known['r:' + name]) || (r[4] && r[4]())) continue;
+    if ((name === 'Filo de piedra' && surv.tools.filo) || (name === 'Lanza' && surv.tools.lanza)) continue;
+    (r[2]() ? can : rest).push(r);
+  }
+  if (can.length) head('Podés hacer ahora');
+  for (const r of can) row(r[0], r[1], true, r[3], 'Hacer');
+  for (const cat of CATS) {
+    let first = true;
+    for (const r of rest) if (r.cat === cat) { if (first) { head(cat); first = false; } row(r[0], r[1], false, r[3], 'Hacer'); }
   }
   if (tools.length) { const pp = document.createElement('p'); pp.textContent = 'Tenés: ' + tools.join(', ') + '.'; box.appendChild(pp); }
 }
@@ -1081,6 +1133,8 @@ function loadGame() {
   game.ghostMarks = d.ghost || []; game.hints = d.hints || {}; game.hintLog = d.hintLog || []; game.docs = d.docs || []; game.radio = !!d.radio; game.diary = d.diary || []; game.fogDay = !!d.fogDay; game.firstFire = !!d.firstFire;
   // Partidas de antes: lo que ya revisaste te da ahora lo que ese lugar guarda.
   for (const [doc, tool] of [['cabin', 'brujula'], ['truck', 'bolsa'], ['blind', 'hacha'], ['well', 'cantimplora']]) if (game.docs.includes(doc)) surv.tools[tool] = true;
+  // Partida de antes de las recetas que se anotan solas: lo que llevás ya lo tuviste en la mano. Sin avisos.
+  if (surv.seen === null) { surv.seen = {}; for (const k in inv) if (inv[k] > 0) see(k, true); for (const k in surv.tools) if (surv.tools[k]) see(k, true); }
   game.calm = game.docs.includes('last'); game.lastKnown = allPapers() && !!world.places.last;
   for (const [x, z, mine] of d.cairns) world.addCairn(x, z, !!mine);
   // Si cambió la cantidad de objetos del mundo (versión nueva del juego), las listas viejas no sirven.
@@ -1368,6 +1422,7 @@ function update(dt) {
   for (const r of world.rigs) consider(r.x, r.z, { type: 'rig', rig: r });
   for (const it of world.itemsNear(player.pos.x, player.pos.z)) {
     if (!it.alive || it.full === false) continue;
+    if (it.type === 'reed' && depth > -0.3) continue;   // los juncos están en la línea del agua: desde el agua mandan beber, llenar la lata y pescar; se cortan desde la orilla
     if (Math.abs(it.x - player.pos.x) > 7 || Math.abs(it.z - player.pos.z) > 7) continue;
     if (it.len) {   // tronco: el punto más cercano a lo largo
       const s = clamp((player.pos.x - it.x) * it.dx + (player.pos.z - it.z) * it.dz, -it.len / 2, it.len / 2);
@@ -1521,6 +1576,9 @@ function hud(dt) {
     for (const c of surv.conditions(true)) if (!surv.known['a:' + c.id]) { surv.known['a:' + c.id] = 1; fresh = true; }
     if (fresh) { if (game.panel === 'know') drawKnow(); else $('tab-know').classList.add('alert'); }   // si estás mirando Saber, se escribe ahí mismo
   }
+  // Lo que tenés en la mano por primera vez anota recetas. Recorre claves, sin armar textos.
+  for (const k in inv) if (inv[k] > 0 && !surv.seen[k]) see(k);
+  for (const k in surv.tools) if (surv.tools[k] && !surv.seen[k]) see(k);
   if (--needN <= 0) {
     needN = 5;
     if (game.peekUntil || opts.classic) { const t = nextNeed(); if (t !== needSig) { needSig = t; $('need').textContent = t; } }
@@ -1533,11 +1591,11 @@ function hud(dt) {
 
   // Mochila: una etiqueta por cosa que llevás, y una barra de peso
   const chips = Object.keys(inv).filter((k) => inv[k] > 0).map((k) => [ITEMS[k].name, inv[k]]);
-  if (surv.tools.filo) chips.push(['Filo', '']);
-  if (surv.tools.lanza) chips.push(['Lanza', '']);
+  if (surv.tools.filo) chips.push(['Filo', surv.wearWord('filo')]);
+  if (surv.tools.lanza) chips.push(['Lanza', surv.wearWord('lanza')]);
   if (game.brand > 0) chips.push(['Antorcha', Math.ceil(game.brand) + ' s']);
   if (surv.tools.poncho) chips.push(['Poncho', '']);
-  if (surv.tools.hacha) chips.push(['Hacha', '']);
+  if (surv.tools.hacha) chips.push(['Hacha', surv.wearWord('hacha')]);
   if (surv.tools.bolsa) chips.push(['Mochila grande', '']);
   if (surv.tools.brujula) chips.push(['Brújula', '']);
   if (surv.tools.cantimplora) chips.push(['Cantimplora', surv.canteen + '/3']);
