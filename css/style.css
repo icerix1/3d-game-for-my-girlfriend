@@ -304,3 +304,53 @@ body.dreaming #pops, body.dreaming #flash, body.dreaming #compass { visibility: 
 #compass span.mark { font-size: 12px; font-style: italic; top: 13px; color: #e0a070; letter-spacing: 0; }
 #hud[hidden] ~ #compass { display: none; }
 @media (max-width: 700px) { #compass { top: max(64px, calc(env(safe-area-inset-top) + 54px)); } }
+
+/* ---- Reloj: cuatro cuadrantes ---- */
+#need { font-family: var(--note); font-style: italic; font-size: 15px; color: var(--bone); margin: -3px 0 6px; max-width: 260px; display: none; }
+body.peek #need, body.classic #need { display: block; }
+#macros { display: none; align-items: center; gap: 9px; margin-bottom: 9px; }
+body.peek #macros, body.classic #macros, #macros.low { display: flex; }
+#macros svg { width: 66px; height: 66px; flex: none; }
+.mq-bg { fill: rgba(13,16,11,.6); stroke: var(--line); stroke-width: 4; }
+.mq { fill: none; stroke-width: 4; stroke-dasharray: 0 119.4; transition: stroke-dasharray .3s; }
+.mq[data-k=prot] { stroke: #b5553f; } .mq[data-k=carb] { stroke: #c9a84c; } .mq[data-k=fat] { stroke: #8f9c6a; } .mq[data-k=thirst] { stroke: #5c9cc4; }
+.mq.low { stroke: var(--blood) !important; animation: pulse 1s infinite; }
+#macros text { font: 700 6px var(--label); fill: var(--bone); text-anchor: middle; }
+#macro-legend { list-style: none; margin: 0; padding: 0; font: 600 9px var(--label); letter-spacing: .08em; text-transform: uppercase; line-height: 1.7; }
+#macro-legend li[data-k=prot] { color: #d98a76; } #macro-legend li[data-k=carb] { color: #dcc070; } #macro-legend li[data-k=fat] { color: #aebb8a; } #macro-legend li[data-k=thirst] { color: #86b9d8; }
+#macro-legend li.low { color: var(--blood); }
+body:not(.peek):not(.classic) #macros.low svg { width: 42px; height: 42px; }
+body:not(.peek):not(.classic) #macros.low #macro-legend li:not(.low) { display: none; }
+/* ---- Libreta: seis pestañas y hojas que entran en pantalla ---- */
+#body, #pack, #notes, #diary, #know { position: static; inset: auto; display: block; padding: 0; background: none; min-height: 250px; }
+#book { align-items: flex-start; }
+#book .note { margin: auto; display: flex; flex-direction: column; max-height: calc(100vh - 28px); max-height: calc(100dvh - 28px); }
+#book section { flex: 1 1 auto; overflow: auto; }
+#tabs, #book-close { flex: none; } #book-close { align-self: center; margin-top: 8px; }
+#tabs { display: grid; grid-template-columns: repeat(6, auto); justify-content: center; }
+#tabs button { min-height: 40px; }
+@media (max-width: 520px) { #tabs { grid-template-columns: repeat(3, 1fr); } }
+@media (max-height: 430px) { #body, #pack, #notes, #diary, #know { min-height: 0; } .limb { width: 60px; } }
+.cond { text-align: left; font-family: var(--note); font-style: italic; font-size: 14px; line-height: 1.3; padding: 5px 8px; margin: 4px 0; border-left: 2px solid rgba(42,35,24,.4); background: rgba(42,35,24,.06); }
+.cond b { display: block; font-style: normal; } .cond span { display: block; } .cond i { display: block; color: #8c1c18; }
+#know-list { text-align: left; font-family: var(--note); font-style: italic; font-size: 15px; }
+#know-list h3 { font-family: var(--label); font-style: normal; font-size: 11px; letter-spacing: .22em; text-transform: uppercase; margin: 10px 0 4px; color: #6b5a3c; }
+.know { margin: 3px 0; padding-left: 8px; border-left: 2px solid rgba(42,35,24,.25); } .know i { color: #8c1c18; }
+#pack-macros { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 14px; margin: 0 6px 8px; font: 600 9px var(--label); letter-spacing: .08em; text-transform: uppercase; color: var(--pencil); text-align: left; }
+#pack-macros b { display: block; height: 3px; background: rgba(42,35,24,.2); } #pack-macros i { display: block; height: 100%; background: var(--pencil); }
+#pack-macros .low i { background: #8c1c18; }
+/* ---- Celular: medidores en una fila, avisos que no se cortan, libreta apaisada ---- */
+/* Los cinco entran en una fila del reloj (5 × 34 + 4 × 11 = 214 de 216 px); con 8 px de separación "Cordura" y "Aliento" se pisaban. */
+@media (max-width: 520px) { #gauges { max-width: none; } body.peek #gauges, body.classic #gauges { gap: 6px 11px; } body.peek .g::after, body.classic .g::after { font-size: 8px; letter-spacing: .02em; } }
+#pops { width: min(92vw, 520px); } #pops span { white-space: normal; text-align: center; }
+#paper-list, #diary-text { max-height: none; overflow: visible; }
+@media (pointer: coarse) and (max-height: 480px) {
+  #book .note { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; column-gap: 14px; width: min(660px, 100%); }
+  #tabs { grid-row: 1; grid-column: 1; grid-template-columns: 1fr; align-content: start; border-bottom: 0; margin: 0; }
+  #book section { grid-row: 1 / span 2; grid-column: 2; }
+  #book-close { grid-row: 2; grid-column: 1; padding: 8px 14px; }
+  #map { max-width: min(100%, calc(100dvh - 70px)); }
+}
+/* Con el reloj arriba la columna de la izquierda es más alta: los mensajes van debajo (vertical) o al costado (apaisado), no encima. */
+@media (max-width: 520px) { body.peek #msgs, body.classic #msgs { top: 36%; } }
+@media (pointer: coarse) and (max-height: 480px) { body.peek #msgs, body.classic #msgs { padding: 0 72px 0 284px; } }

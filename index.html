@@ -17,7 +17,19 @@
   <!-- En pantalla solo queda lo urgente. El resto se ve al mirar el reloj o abrir la libreta. -->
   <div id="hud" hidden>
     <div id="clock"><svg viewBox="0 0 24 24"><circle id="dial-sky" cx="12" cy="12" r="10"/><circle id="dial-orb" cx="12" cy="4.5" r="2.2"/><path d="M2 12h20"/></svg><b id="clock-time"></b><span id="clock-day"></span></div>
+    <div id="need"></div>
     <div id="goal"></div>
+    <div id="macros">
+      <svg viewBox="0 0 44 44">
+        <circle class="mq-bg" cx="22" cy="22" r="19"/>
+        <circle class="mq" data-k="prot" cx="22" cy="22" r="19" transform="rotate(-87 22 22)"/>
+        <circle class="mq" data-k="carb" cx="22" cy="22" r="19" transform="rotate(3 22 22)"/>
+        <circle class="mq" data-k="fat" cx="22" cy="22" r="19" transform="rotate(93 22 22)"/>
+        <circle class="mq" data-k="thirst" cx="22" cy="22" r="19" transform="rotate(183 22 22)"/>
+        <text x="28" y="19">P</text><text x="28" y="31">C</text><text x="16" y="31">G</text><text x="16" y="19">A</text>
+      </svg>
+      <ul id="macro-legend"><li data-k="prot">Proteínas</li><li data-k="carb">Carbohidratos</li><li data-k="fat">Grasas</li><li data-k="thirst">Agua</li></ul>
+    </div>
     <div id="gauges"></div>
     <div id="status"></div>
   </div>
@@ -61,17 +73,20 @@
   <div id="book" hidden>
     <div class="note">
       <div id="tabs">
-        <button id="tab-body" data-t="body">Cuerpo</button><button id="tab-pack" data-t="pack">Mochila</button><button id="tab-mapa" data-t="map">Mapa</button><button id="tab-notas" data-t="notes">Papeles</button><button id="tab-diary" data-t="diary">Diario</button>
+        <button id="tab-body" data-t="body">Cuerpo</button><button id="tab-pack" data-t="pack">Mochila</button><button id="tab-know" data-t="know">Saber</button><button id="tab-mapa" data-t="map">Mapa</button><button id="tab-notas" data-t="notes">Papeles</button><button id="tab-diary" data-t="diary">Diario</button>
       </div>
       <section id="body" hidden>
         <div id="limbs"></div>
+        <div id="conds"></div>
         <p id="body-info"></p>
       </section>
       <section id="pack" hidden>
         <div id="inv"></div>
         <div id="weight"><i></i></div>
+        <div id="pack-macros"><span data-k="prot">Proteínas<b><i></i></b></span><span data-k="carb">Carbohidratos<b><i></i></b></span><span data-k="fat">Grasas<b><i></i></b></span><span data-k="thirst">Agua<b><i></i></b></span></div>
         <div id="pack-list"></div>
       </section>
+      <section id="know" hidden><div id="know-list"></div></section>
       <section id="notes" hidden>
         <div id="paper-list"></div>
         <p id="note-text" hidden></p>
@@ -92,9 +107,9 @@
       <p id="ov-text">Te despertás solo en el bosque. Recién amaneció.</p>
       <ul id="ov-help">
         <li>Juntá <b>palos</b> y <b>pasto seco</b> (yesca) y tené una <b>fogata</b> lista antes de la noche.</li>
-        <li>Comé <b>bayas</b> y <b>hongos</b>, pero mirá bien cuáles. Hervir el agua evita enfermarte.</li>
+        <li>Comé variado: el cuerpo pide <b>proteínas</b>, <b>carbohidratos</b> y <b>grasas</b>, además de agua. Mirá bien qué comés y herví el agua.</li>
         <li>Tu estado se ve mirando el <b>reloj</b>; en pantalla solo aparece lo urgente.</li>
-        <li>En la <b>libreta</b> están el cuerpo (heridas), la mochila, el mapa, los papeles y el diario.</li>
+        <li>En la <b>libreta</b> están el cuerpo (heridas y males), la mochila, lo que aprendiste, el mapa, los papeles y el diario.</li>
         <li>Hay lugares para explorar. Cada uno guarda <b>algo que cambia cómo jugás</b> y un papel. Juntalos todos.</li>
         <li>En la oscuridad baja la <b>cordura</b>. No hay nadie más en el bosque.</li>
         <li>Alguien acampó acá antes. Sus <b>notas</b> dicen por dónde se sale.</li>

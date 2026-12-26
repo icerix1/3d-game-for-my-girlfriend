@@ -51,7 +51,15 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
   luciérnagas, y ojos que brillan con la linterna.
 
 **Supervivencia**
-- Salud, hambre, sed, energía, calor, cordura y aliento para correr.
+- Salud, energía, calor, cordura y aliento para correr. No hay barra de hambre:
+  el cuerpo pide proteínas, carbohidratos, grasas y agua, y cada una se gasta
+  por algo distinto (el esfuerzo, las heridas y la fiebre, el frío).
+- Cada comida da una mezcla distinta (la carne y el pescado, proteínas; bayas
+  y raíces, carbohidratos; nueces y huevos, grasas). Lo que da cada una se
+  anota la primera vez que la probás.
+- Cada falta se siente distinto: sin carbohidratos te quedás sin aliento, sin
+  proteínas la salud no vuelve sola y las heridas tardan, sin grasas sentís
+  más el frío. En cero, cualquiera de las tres te saca salud.
 - Mochila con peso máximo (10 kg): palos, leña, yesca, hojas, hierbas, pilas.
 - Fogata: 3 palos para armarla y yesca (pasto seco) para encenderla; lleva unos
   segundos y puede fallar, sobre todo bajo la lluvia. Se alimenta con palos o leña.
@@ -61,6 +69,8 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
   con pintas claras intoxican.
 - Cuerpo (tecla B o el botón de la figura): cortes, sanguijuelas e infecciones. Los cortes se vendan con
   hojas; las infecciones se curan con hierba medicinal (flores blancas).
+  Debajo de los brazos y las piernas hay una lista de lo que anda mal, con qué
+  te hace y cómo se trata; lo que te está sacando salud va primero.
 - Refugio (6 palos y 6 hojas): protege de la lluvia y permite dormir.
 - Linterna con pilas que se gastan.
 
@@ -84,6 +94,8 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
   se consume, pero no gasta pilas. Ocupa la misma mano que la linterna.
 - En la fogata se asan pescado y hongos (K): asados alimentan mucho más.
 - Dormir baja la fiebre y cura intoxicaciones y parásitos.
+- Arriba de todo están las barras de lo que el cuerpo pide y lo que hay para
+  comer, con lo que da cada cosa si ya la probaste; debajo, lo que se fabrica.
 
 **Mapa y guardado**
 - La libreta (N) tiene un mapa (M) que se completa con lo que recorrés:
@@ -116,10 +128,12 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
   otro relieve). `?semilla=0` es el bosque original; `?semilla=N` fija uno.
 - En el menú, bajo "Opciones": dificultad (tranquila, normal, dura), gráficos,
   volumen, sensibilidad al mirar y tamaño de botones en celular.
-- La dificultad cambia cuánto dura la leña, el frío de la noche, el hambre y
-  la sed, y cada cuánto pasan los sustos. Se elige al empezar la partida.
+- La dificultad cambia cuánto dura la leña, el frío de la noche, cuánto gasta
+  el cuerpo (comida y agua) y cada cuánto pasan los sustos. Se elige al
+  empezar la partida.
 - Pausa con P o el botón de pausa. El menú guarda las últimas partidas
-  terminadas y la mejor marca.
+  terminadas y la mejor marca. El reloj muestra la marca (en días) de la
+  dificultad elegida y avisa cuando la pasás.
 
 **Más mundo**
 - Nueces al pie de los robles, raíces (mejor asadas) y nidos con huevos.
@@ -136,7 +150,13 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
 - El reloj (C, o su botón) levanta la muñeca y muestra hora, objetivo y todos
   los medidores por unos segundos. La opción "Medidores siempre a la vista"
   vuelve a la interfaz clásica.
-- Una sola libreta (I) con pestañas: Cuerpo, Mochila, Mapa, Notas y Diario.
+- En el reloj hay un dial de cuatro cuadrantes (P, C, G, A: proteínas,
+  carbohidratos, grasas y agua) y un renglón con lo que sigue: lo más urgente
+  para seguir vivo. Con la muñeca baja, el dial aparece chico solo cuando
+  algún cuadrante está bajo, con su nombre al lado.
+- Una sola libreta (I) con pestañas: Cuerpo, Mochila, Saber, Mapa, Papeles y
+  Diario. En Saber queda lo que aprendiste: qué da cada comida que probaste y
+  los males que ya tuviste, con su tratamiento.
 - Subtítulos opcionales que describen cada sonido y de dónde viene.
 
 **Animales y comida**
@@ -230,7 +250,8 @@ cuando la niebla los tapa.
 
 Parámetros en la URL: `?semilla=0&hora=23&cordura=20&palos=6` arranca de noche, con poca
 cordura y con palos; `?q=baja|media|alta` fuerza la calidad y
-`?clima=clear|overcast|rain|storm` el clima inicial. En la consola, `__game.mind.trigger(0, 'whisper')` dispara
+`?clima=clear|overcast|rain|storm` el clima inicial; `?prot=20&carb=20&grasa=20`
+fijan lo que el cuerpo tiene de cada cosa. En la consola, `__game.mind.trigger(0, 'whisper')` dispara
 un evento (`snap`, `silence`, `follow`, `knock`, `flicker`, `firelie`,
 `whisper`, `cairn`, `breath`).
 

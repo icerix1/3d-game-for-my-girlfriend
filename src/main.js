@@ -8,7 +8,7 @@ import { loadTextures, ATLAS } from './textures.js';
 import { createFireFX, createPost, createRain, createFireflies, createFootprints } from './fx.js';
 import { U } from './vegetation.js';
 import { Weather } from './weather.js';
-import { Survival, renderBody, bodySummary, ITEMS } from './survival.js';
+import { Survival, renderBody, bodySummary, ITEMS, NUTRI, MACROS, AILMENTS } from './survival.js';
 import { createHands } from './hands.js';
 import { createFauna } from './fauna.js';
 import { createPrey } from './prey.js';
@@ -145,8 +145,13 @@ const game = {
   time: 6.7, dayN: 1, alive: 0,   // 6:40: el sol ya salió del todo
   lightOn: false, battery: 100, flicker: 0, brand: 0, diffName: 'normal', diff: DIFFS.normal,
   running: false, paused: false, sleeping: false, bodyOpen: false, busy: null,
+  beat: false, best: 0,   // la marca (días) de esta dificultad, y si ya la pasaste en esta partida
 };
-if (params.has('cordura')) game.stats.sanity = +params.get('cordura');
+// Parámetros de prueba para el cuerpo: valen en una partida nueva y también sobre una guardada.
+function statParams() {
+  for (const [q, k] of [['cordura', 'sanity'], ['prot', 'prot'], ['carb', 'carb'], ['grasa', 'fat']]) if (params.has(q)) game.stats[k] = +params.get(q);
+}
+statParams();
 if (params.has('hora')) game.time = +params.get('hora');
 if (params.has('palos')) { surv.inv.palo = +params.get('palos'); surv.inv.yesca = 3; surv.inv.hoja = 6; }
 game.place = () => {
@@ -379,6 +384,7 @@ function doAction(id) {
     if (game.peekUntil) return lowerWatch();
     game.peekUntil = performance.now() + 7000;
     document.body.classList.add('peek'); hands.watch();
+    needSig = nextNeed(); $('need').textContent = needSig;   // que el renglón no sea el consejo de la mirada anterior
     if (!game.hints.reloj2) { hintT = 0; hint('reloj2', 'El reloj muestra la hora y cómo estás. Tocalo otra vez para bajarlo; si no, baja solo.'); }
     return;
   }
@@ -587,7 +593,8 @@ function doAction(id) {
       break;
     case 'bush':
       it.full = false; it.regrow = HOUR * 30;
-      surv.eat(20, it.toxic); stats.thirst = clamp(stats.thirst + 3); hands.eat('berry', at, () => { it.part.visible = false; audio.eat(); });
+      surv.eat('baya', it.toxic); hands.eat('berry', at, () => { it.part.visible = false; audio.eat(); });
+      if (surv.learn('baya')) pop('Anotado: ' + macroWords('baya'));
       if (it.toxic) msg('Estas bayas eran más oscuras. Tienen un gusto amargo.');
       break;
     case 'mushroom':
@@ -615,8 +622,8 @@ let noteGlitch = false;
 let notePage = 0, noteTab = 'notas';
 
 // Paneles (cuerpo, libreta, mochila): uno abierto a la vez.
-// La libreta tiene cinco pestañas: cuerpo, mochila, mapa, notas y diario. `name` es la sección abierta.
-const SECTIONS = ['body', 'pack', 'notes', 'diary'];
+// La libreta tiene seis pestañas: cuerpo, mochila, saber, mapa, papeles y diario. `name` es la sección abierta.
+const SECTIONS = ['body', 'pack', 'know', 'notes', 'diary'];
 let lastTab = 'pack';
 let panelT = 0;
 function openPanel(name, arg) {
@@ -632,6 +639,7 @@ function openPanel(name, arg) {
     drawNotes();
   }
   if (name === 'pack') drawPack();
+  if (name === 'know') { drawKnow(); $('tab-know').classList.remove('alert'); }
   if (name === 'diary') drawDiary();
   if (name) lastTab = name === 'notes' && noteTab === 'mapa' ? 'map' : name;
   markTabs();
@@ -742,7 +750,28 @@ function drawDiary() {
 }
 function drawBody() {
   renderBody(surv, $('limbs'), (i) => { const r = surv.treat(i); if (r) msg(r); audio.pickup(); });
+  // Debajo de los miembros, lo que anda mal: qué te hace y cómo se trata. Lo que te saca salud va primero.
+  const box = $('conds');
+  box.textContent = '';
+  for (const c of surv.conditions()) {
+    const d = document.createElement('div'); d.className = 'cond';
+    d.innerHTML = `<b>${c.name}</b><span>${c.effect}</span><i>${c.cure}</i>`;
+    box.appendChild(d);
+  }
   $('body-info').textContent = bodySummary(surv);
+}
+// Saber: lo que fuiste aprendiendo con el cuerpo. Qué da cada comida que probaste y los males que ya tuviste.
+function drawKnow() {
+  const box = $('know-list'), foods = Object.keys(NUTRI).filter((k) => surv.known[k]), ails = Object.keys(AILMENTS).filter((k) => surv.known['a:' + k]);
+  box.textContent = '';
+  if (!foods.length && !ails.length) { box.textContent = 'Todavía no anotaste nada. Lo que pruebes y lo que te pase queda acá.'; return; }
+  const add = (tag, html) => { const el = document.createElement(tag); if (tag === 'p') el.className = 'know'; el.innerHTML = html; box.appendChild(el); };
+  const nf = Object.keys(NUTRI).length;
+  add('h3', `Comida (${foods.length} de ${nf})`);
+  for (const k of foods) { const t = macroText(k); add('p', `${FOOD_NAME[k]}. ${t[0].toUpperCase() + t.slice(1)}.`); }
+  if (foods.length < nf) add('p', `Te falta probar ${nf - foods.length}.`);
+  add('h3', `Males (${ails.length} de ${Object.keys(AILMENTS).length})`);
+  for (const k of ails) add('p', `<b>${AILMENTS[k][0]}.</b> ${AILMENTS[k][1]} <i>${AILMENTS[k][2]}</i>`);
 }
 
 // ---------- Mapa: se va dibujando con lo que recorriste ----------
@@ -844,20 +873,37 @@ RECIPES.push(['Trampa de lazo', '2 palos y 2 hojas, en tierra seca', () => inv.p
 // La carne y el pescado frescos se echan a perder; se anota cuándo los conseguiste.
 function gotMeat() { surv.fresh.carne = Math.max(surv.fresh.carne || 0, 0) || FRESH; }
 const FRESH = 1500;   // un día entero de juego
+// Lo que da cada una está en NUTRI (survival.js); acá, el nombre y lo que pasa además de alimentarte.
 const FOODS = [
-  ['ahumado', 'Ahumado', () => surv.eat(36, false)],
-  ['carneC', 'Carne asada', () => surv.eat(50, false)],
-  ['carne', 'Carne cruda', () => { surv.eat(14, false); if (Math.random() < 0.6) surv.parasiteIn = 25; msg('Cruda. Mala idea, probablemente.'); }],
-  ['pescadoC', 'Pescado asado', () => surv.eat(45, false)],
-  ['pescado', 'Pescado crudo', () => { surv.eat(12, false); if (Math.random() < 0.5) surv.parasiteIn = 25; msg('Crudo. Ojalá no te caiga mal.'); }],
-  ['nuez', 'Nueces', () => surv.eat(9, false)],
-  ['huevoC', 'Huevo asado', () => surv.eat(26, false)],
-  ['huevo', 'Huevo crudo', () => { surv.eat(10, false); if (Math.random() < 0.2) surv.parasiteIn = 25; }],
-  ['raizC', 'Raíz asada', () => surv.eat(20, false)],
-  ['raiz', 'Raíz cruda', () => { surv.eat(6, false); stats.thirst = clamp(stats.thirst - 4); msg('Dura y amarga. Asada debe ser otra cosa.'); }],
-  ['hongoC', 'Hongos asados', (bad) => surv.eat(22, bad)],
-  ['hongo', 'Hongos', (bad) => surv.eat(13, bad)],
+  ['ahumado', 'Ahumado', () => surv.eat('ahumado', false)],
+  ['carneC', 'Carne asada', () => surv.eat('carneC', false)],
+  ['carne', 'Carne cruda', () => { surv.eat('carne', false); if (Math.random() < 0.6) surv.parasiteIn = 25; msg('Cruda. Mala idea, probablemente.'); }],
+  ['pescadoC', 'Pescado asado', () => surv.eat('pescadoC', false)],
+  ['pescado', 'Pescado crudo', () => { surv.eat('pescado', false); if (Math.random() < 0.5) surv.parasiteIn = 25; msg('Crudo. Ojalá no te caiga mal.'); }],
+  ['nuez', 'Nueces', () => surv.eat('nuez', false)],
+  ['huevoC', 'Huevo asado', () => surv.eat('huevoC', false)],
+  ['huevo', 'Huevo crudo', () => { surv.eat('huevo', false); if (Math.random() < 0.2) surv.parasiteIn = 25; }],
+  ['raizC', 'Raíz asada', () => surv.eat('raizC', false)],
+  ['raiz', 'Raíz cruda', () => { surv.eat('raiz', false); msg('Dura y amarga. Asada debe ser otra cosa.'); }],
+  ['hongoC', 'Hongos asados', (bad) => surv.eat('hongoC', bad)],
+  ['hongo', 'Hongos', (bad) => surv.eat('hongo', bad)],
 ];
+const FOOD_NAME = { baya: 'Bayas' };
+for (const [k, name] of FOODS) FOOD_NAME[k] = name;
+// Con números, para la libreta: 'proteínas +30, grasas +8'.
+function macroText(k) {
+  const n = NUTRI[k], parts = [];
+  MACROS.forEach(([, name], i) => { if (n[i]) parts.push(`${name.toLowerCase()} +${n[i]}`); });
+  if (n[3]) parts.push(n[3] > 0 ? `agua +${n[3]}` : 'da sed');
+  return parts.join(', ');
+}
+// En palabras, para el aviso de la primera vez: 'Nueces: algo de proteínas, algo de carbohidratos, grasas'.
+const MUCH = ['muchas proteínas', 'muchos carbohidratos', 'muchas grasas'];
+function macroWords(k) {
+  const n = NUTRI[k], parts = [];
+  MACROS.forEach(([, name], i) => { const w = name.toLowerCase(); if (n[i] >= 25) parts.push(MUCH[i]); else if (n[i] >= 10) parts.push(w); else if (n[i] >= 3) parts.push('algo de ' + w); });
+  return FOOD_NAME[k] + ': ' + parts.join(', ');
+}
 function drawPack() {
   const box = $('pack-list');
   box.textContent = '';
@@ -870,6 +916,11 @@ function drawPack() {
   };
   const head = (t) => { const h = document.createElement('h3'); h.textContent = t; box.appendChild(h); };
   const tools = [surv.tools.filo && 'filo de piedra', surv.tools.lanza && 'lanza', surv.tools.hacha && 'hacha (doble leña por tronco)', surv.tools.bolsa && 'mochila grande (15 kg)', surv.tools.brujula && 'brújula', surv.tools.cantimplora && `cantimplora (${surv.canteen}/3)`, surv.tools.manta && 'manta', surv.tools.poncho && 'poncho'].filter(Boolean);
+  // Arriba de todo, lo que el cuerpo pide y lo que hay para comer: se come muchas veces por día y en el celular no puede quedar debajo de las recetas.
+  for (const el of $('pack-macros').children) { const v = stats[el.dataset.k]; el.classList.toggle('low', v < 25); el.lastChild.firstChild.style.width = Math.round(v) + '%'; }
+  const foods = FOODS.filter(([k]) => inv[k] > 0);
+  if (foods.length) head('Comer');
+  for (const [k, name, eat] of foods) row(name, `tenés ${inv[k]} · ${surv.known[k] ? macroText(k) : 'todavía no sabés qué te da'}`, true, () => { const bad = k.startsWith('hongo') && surv.mushroomIsBad(); inv[k]--; eat(bad); if (surv.learn(k)) pop('Anotado: ' + macroWords(k)); audio.eat(); }, 'Comer');
   head('Fabricar');
   for (const [name, need, ok, run, hide] of RECIPES) {
     if (hide && hide()) continue;
@@ -877,9 +928,6 @@ function drawPack() {
     if (!done) row(name, need, ok(), run, 'Hacer');
   }
   if (tools.length) { const pp = document.createElement('p'); pp.textContent = 'Tenés: ' + tools.join(', ') + '.'; box.appendChild(pp); }
-  const foods = FOODS.filter(([k]) => inv[k] > 0);
-  if (foods.length) head('Comer');
-  for (const [k, name, eat] of foods) row(name, `tenés ${inv[k]}`, true, () => { const bad = k.startsWith('hongo') && surv.mushroomIsBad(); inv[k]--; eat(bad); audio.eat(); }, 'Comer');
 }
 
 // ---------- Guardado ----------
@@ -893,7 +941,7 @@ function saveGame() {
   });
   const data = {
     v: 1, seed: WORLD.seed, diff: game.diffName, time: game.time, dayN: game.dayN, alive: game.alive, pos: [player.pos.x, player.pos.z, player.yaw], battery: game.battery, brand: game.brand, notes: game.notes.length,
-    surv: surv.save(), weather: [weather.kind, weather.left, weather.cloud, weather.rain, weather.wind],
+    beat: game.beat ? 1 : 0, surv: surv.save(), weather: [weather.kind, weather.left, weather.cloud, weather.rain, weather.wind],
     fires: world.fires.map((f) => [f.x, f.z, f.fuel]), shelters: world.shelters.map((sh) => [sh.x, sh.z, sh.yaw, sh.bed ? 1 : 0, sh.wall ? 1 : 0]),
     rigs: world.rigs.map((r) => [r.type, r.x, r.z, r.n, Math.round(r.t)]), ghost: game.ghostMarks, hints: game.hints, hintLog: game.hintLog, docs: game.docs, radio: game.radio ? 1 : 0, diary: game.diary, fogDay: game.fogDay ? 1 : 0, firstFire: game.firstFire ? 1 : 0,
     cairns: world.cairns.map((c) => [c.position.x, c.position.z, c.userData.mine ? 1 : 0]), ni: world.items.length, gone, empty, logs, seen: Array.from(seen).join(''),
@@ -906,7 +954,7 @@ function loadGame() {
   try { d = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch { return false; }
   if (!d || d.v !== 1) return false;
   game.diffName = DIFFS[d.diff] ? d.diff : 'normal'; game.diff = DIFFS[game.diffName];
-  game.time = d.time; game.dayN = d.dayN; game.alive = d.alive; game.battery = d.battery; game.brand = d.brand || 0;
+  game.time = d.time; game.dayN = d.dayN; game.alive = d.alive; game.battery = d.battery; game.brand = d.brand || 0; game.beat = !!d.beat;
   player.pos.x = d.pos[0]; player.pos.z = d.pos[1]; player.yaw = d.pos[2];
   surv.load(d.surv);
   [weather.kind, weather.left, weather.cloud, weather.rain, weather.wind] = d.weather;
@@ -948,7 +996,7 @@ function sleep(fire) {
     weather.left -= hours * HOUR * 0.5;
     const sh = world.shelterAt(player.pos), bed = !!(sh && sh.bed);
     stats.energy = clamp(stats.energy + hours * (bed ? 16 : roofed ? 13 : 10));
-    stats.hunger = clamp(stats.hunger - hours * 2.5);
+    stats.carb = clamp(stats.carb - hours * 1.5); stats.prot = clamp(stats.prot - hours * 1.0); stats.fat = clamp(stats.fat - hours * 0.7);
     stats.thirst = clamp(stats.thirst - hours * 3.5);
     stats.sanity = clamp(stats.sanity + (disturbed ? 3 : hours * (roofed ? 6 : 5)));
     stats.stamina = 100;
@@ -1029,6 +1077,8 @@ function advanceHours(h) {
     if (game.dayN === 4) bits.push('Amaneció con escarcha. Las noches vienen más frías.');
     diary(bits.length ? bits.join(' ') : 'Otro día. Sigo entero.');
   }
+  // La marca se pasa cuando se cumple el día sobrevivido (a la hora en que empezó la partida), no a medianoche. Dormido no se anuncia: sale al despertar.
+  if (game.best > 0 && !game.beat && !game.sleeping && Math.floor(game.alive / HOUR / 24) > game.best) { game.beat = true; pop('Nueva marca', 'big'); audio.sting(); }
 }
 
 // ---------- Bucle ----------
@@ -1240,8 +1290,6 @@ function update(dt) {
 // Medidores circulares: [estadística, color, dibujo del ícono]
 const GAUGES = [
   ['health', 'Salud', '#c9584c', '<path d="M22 31s-8-5.200-8-11.200a4.400 4.400 0 0 1 8-2.600 4.400 4.400 0 0 1 8 2.600c0 6-8 11.200-8 11.200z"/>'],
-  ['hunger', 'Hambre', '#c99a4c', '<path d="M22 17c-3.500-2.200-8 .2-8 5.600 0 4.600 3 8.200 5.400 8.200 1.100 0 1.600-.6 2.600-.6s1.500.6 2.600.6c2.400 0 5.400-3.600 5.400-8.200 0-5.400-4.500-7.800-8-5.600zM22 17c0-2.200 1-3.800 3-4.600"/>'],
-  ['thirst', 'Sed', '#5c9cc4', '<path d="M22 12.500s6.500 7.400 6.500 12a6.500 6.500 0 0 1-13 0c0-4.600 6.500-12 6.500-12z"/>'],
   ['energy', 'Energía', '#b7c060', '<path d="M28.500 24.800A8 8 0 0 1 19.200 14a8 8 0 1 0 9.300 10.800z"/>'],
   ['warmth', 'Calor', '#d27a3c', '<path d="M22 12c1 4.400 5.600 6 5.600 11a5.600 5.600 0 0 1-11.200 0c0-2.200 1-3.400 2.200-4.600.2 2.200 1 3 1.800 3C19.800 18.600 20 15 22 12z"/>'],
   ['sanity', 'Cordura', '#9a86c4', '<path d="M11.500 22s3.800-6.200 10.500-6.200S32.500 22 32.500 22s-3.800 6.200-10.500 6.200S11.500 22 11.500 22z"/><circle cx="22" cy="22" r="2.800"/>'],
@@ -1250,6 +1298,31 @@ const GAUGES = [
 $('gauges').innerHTML = GAUGES.map(([k, name, c, icon]) =>
   `<div class="g" data-k="${k}" data-name="${name}" style="--c:${c}" title="${name}"><svg viewBox="0 0 44 44"><circle class="bg" cx="22" cy="22" r="19"/><circle class="val" cx="22" cy="22" r="19"/><g class="ic">${icon}</g></svg></div>`).join('');
 const gaugeEls = [...document.querySelectorAll('.g')].map((el) => ({ el, k: el.dataset.k, val: el.querySelector('.val') }));
+// Lo que el cuerpo pide va aparte, en un dial de cuatro cuadrantes: proteínas, carbohidratos, grasas y agua.
+const macroEls = [...document.querySelectorAll('#macros .mq[data-k]')].map((arc) => ({ k: arc.dataset.k, arc, li: document.querySelector(`#macro-legend li[data-k="${arc.dataset.k}"]`), v: -1 }));
+
+// Lo que sigue: el dato más urgente para seguir vivo, en un renglón. Se lee al levantar el reloj.
+const NEED_MACRO = { prot: 'Te faltan proteínas: carne, pescado o huevos.', carb: 'Te faltan carbohidratos: bayas, raíces u hongos.', fat: 'Te faltan grasas: nueces, huevos o carne.' };
+function nextNeed() {
+  let cut = false, inf = false;
+  for (const w of surv.wounds) { if (w.infected) inf = true; else if (w.type === 'cut' && !w.bandaged) cut = true; }
+  if (cut) return 'Sangrás. Vendate: libreta, Cuerpo.';
+  if (inf) return inv.hierba > 0 ? 'Herida infectada. Ponele la hierba: libreta, Cuerpo.' : 'Herida infectada. Buscá hierba de flores blancas.';
+  if (stats.warmth < 35) return 'Tenés frío. Arrimate a un fuego o metete bajo techo.';
+  if (stats.thirst < 35) return surv.can === 'limpia' || surv.canteen > 0 ? 'Sed. Tenés agua limpia: tomá.' : surv.can ? 'Sed. Llená la lata y hervila.' : 'Sed. Buscá agua.';
+  let low = 'prot';
+  if (stats.carb < stats[low]) low = 'carb';
+  if (stats.fat < stats[low]) low = 'fat';
+  if (stats[low] < 30) return NEED_MACRO[low];
+  if (stats.energy < 25) return 'Agotado. Dormí junto al fuego o bajo techo.';
+  if (surv.fever) return 'Fiebre. Dormí seco y abrigado.';
+  if (game.time >= 15 && game.time < 18) {
+    const lf = world.litFire(player.pos);
+    if ((lf && lf.dist < 7 ? lf.fire.fuel : 0) + inv.palo * 36 + inv.lena * 125 < 150) return `Quedan ${Math.ceil(18 - game.time)} h de luz. Te falta leña para la noche.`;
+  }
+  return 'Todo en orden. Juntá de más para mañana.';
+}
+game.nextNeed = nextNeed;
 
 // Pistas: cada una aparece una sola vez, cuando la situación se da por primera vez.
 let hintT = 6;
@@ -1275,11 +1348,12 @@ function hints() {
   if (inv.piedra >= 1) hint('piedra', 'Dos piedras hacen un filo. Con el filo se hacen la lanza y la trampa de peces.');
   if (game.time > 18.2 && !lit) hint('noche', 'Está por anochecer. Sin fuego la noche enfría, cansa mucho más y baja la cordura.');
   if (stats.thirst < 45) hint('sed', 'El agua de la laguna y del arroyo puede enfermarte. Con una lata se hierve en el fuego.');
+  if (stats.prot < 45 || stats.carb < 45 || stats.fat < 45) hint('macros', 'El hambre son tres cosas: proteínas, carbohidratos y grasas. Cada comida da algo distinto; comer siempre lo mismo no alcanza.');
   if (surv.wounds.length) hint('herida', 'Estás herido. En la libreta, pestaña Cuerpo, tocá la herida para tratarla con una hoja.');
   if (surv.wet > 0.4) hint('mojado', 'Mojado perdés calor rápido. Secate junto al fuego o bajo un refugio.');
   if (stats.sanity < 50) hint('cordura', 'La cordura baja en la oscuridad. Sube junto al fuego y con la luz del día.');
   if (game.notes.length && !game.panel) hint('notas', 'Todo lo escrito queda en la libreta, pestaña Papeles. El mapa se completa al caminar y marca los lugares que encontrás.');
-  if (game.alive > 150) hint('reloj', 'El reloj (el botón redondo con un reloj) muestra la hora y tus medidores: salud, hambre, sed, energía, calor, cordura y aliento.');
+  if (game.alive > 150) hint('reloj', 'El reloj (el botón redondo con un reloj) muestra la hora, lo que tu cuerpo pide (proteínas, carbohidratos, grasas y agua) y el resto de tus medidores.');
   if (surv.can) hint('lata', 'Con la lata: llenala en el agua, hervila en la fogata y tomá sin riesgo.');
   if (inv.hongo >= 1) hint('hongo', 'Los hongos con pintas claras son tóxicos, y asarlos no lo arregla.');
   if (game.steep) hint('pendiente', 'Las pendientes fuertes se bajan despacio. Corriendo, te caés.');
@@ -1290,7 +1364,7 @@ function hints() {
   if (surv.tools.filo && !surv.tools.lanza) hint('filo', 'Con el filo y un palo hacés una lanza para pescar en la laguna.');
 }
 
-let hudT = 0, actT = 0, warned = {}, invSig = '', statusSig = '';
+let hudT = 0, actT = 0, warned = {}, invSig = '', statusSig = '', needSig = '', needN = 0;
 function hud(dt) {
   if ((actT -= dt) <= 0) { actT = 0.1; renderActions(); $('cross').classList.toggle('hot', !!target); }
   if ((hudT -= dt) > 0) return;
@@ -1300,9 +1374,25 @@ function hud(dt) {
     g.val.style.strokeDashoffset = (119.4 * (1 - v / 100)).toFixed(1);
     g.el.classList.toggle('low', v < 25);
   }
+  let anyLow = false;
+  for (const e of macroEls) {
+    const v = Math.round(stats[e.k]);
+    if (v < 25) anyLow = true;
+    if (v !== e.v) { e.v = v; e.arc.style.strokeDasharray = (27.85 * v / 100).toFixed(1) + ' 119.4'; e.arc.classList.toggle('low', v < 25); e.li.classList.toggle('low', v < 25); }
+  }
+  $('macros').classList.toggle('low', anyLow);
+  // Los males se anotan en Saber la primera vez que aparecen, tengan o no etiqueta en pantalla.
+  if (surv.condDirty) {
+    surv.condDirty = false;
+    for (const c of surv.conditions(true)) if (!surv.known['a:' + c.id]) { surv.known['a:' + c.id] = 1; $('tab-know').classList.add('alert'); }
+  }
+  if (--needN <= 0) {
+    needN = 5;
+    if (game.peekUntil || opts.classic) { const t = nextNeed(); if (t !== needSig) { needSig = t; $('need').textContent = t; } }
+  }
   const h = Math.floor(game.time), m = Math.floor((game.time - h) * 60);
   $('clock-time').textContent = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-  $('clock-day').textContent = `Día ${game.dayN}`;
+  $('clock-day').textContent = 'Día ' + game.dayN + (game.best ? ' · marca ' + game.best + ' d' : '');
   $('dial-orb').style.transform = `rotate(${((game.time - 12) / 24) * 360}deg)`;
   $('dial-orb').style.opacity = 0.45 + world.day * 0.55;
 
@@ -1349,7 +1439,7 @@ function hud(dt) {
     if (stats[k] < 25 && !warned[k]) { warned[k] = true; msg(text); }
     if (stats[k] > 45) warned[k] = false;
   };
-  warn('hunger', 'Tenés hambre.');
+  warn('carb', 'Te faltan carbohidratos.'); warn('prot', 'Te faltan proteínas.'); warn('fat', 'Te faltan grasas.');
   warn('thirst', 'Tenés mucha sed.');
   warn('energy', 'Estás agotado. Necesitás dormir.');
   warn('warmth', 'Te estás congelando.');
@@ -1363,6 +1453,12 @@ function logRun(end) {
   try { log = JSON.parse(localStorage.getItem('nadie-mas-log')) || []; } catch { /* vacío */ }
   log.unshift({ days: Math.floor(hours / 24), hours: hours % 24, end, notes: game.notes.length, diff: game.diffName });
   try { localStorage.setItem('nadie-mas-log', JSON.stringify(log.slice(0, 12))); } catch { /* nada */ }
+}
+// La marca a pasar: la mayor cantidad de días entre las partidas terminadas en esta dificultad.
+function readBest() {
+  let log = [];
+  try { log = JSON.parse(localStorage.getItem('nadie-mas-log')) || []; } catch { /* vacío */ }
+  game.best = log.reduce((a, r) => (r.diff === game.diffName && r.days > a ? r.days : a), 0);
 }
 function showLog() {
   let log = [];
@@ -1470,7 +1566,7 @@ const check = (id, key, apply) => { const el = $(id); el.checked = !!opts[key]; 
 check('o-classic', 'classic', () => document.body.classList.toggle('classic', opts.classic));
 check('o-caps', 'caps', () => {});
 const dSel = $('diff');
-dSel.onchange = () => { if (!game.running) { game.diffName = dSel.value; game.diff = DIFFS[dSel.value]; } };
+dSel.onchange = () => { if (!game.running) { game.diffName = dSel.value; game.diff = DIFFS[dSel.value]; readBest(); } };
 const qSel = $('quality');
 qSel.value = Q.chosen;
 qSel.onchange = () => { saveQuality(qSel.value); location.reload(); };
@@ -1513,7 +1609,7 @@ function frame(now) {
 }
 // Partida guardada: se carga antes del menú, que ofrece continuarla o empezar de nuevo.
 if (!params.has('nuevo') && loadGame()) {
-  if (params.has('cordura')) game.stats.sanity = +params.get('cordura');
+  statParams();
   if (params.has('hora')) game.time = +params.get('hora');
   const h = Math.floor(game.time);
   $('ov-text').textContent = `Tenés una partida guardada: día ${game.dayN}, ${String(h).padStart(2, '0')}:${String(Math.floor((game.time - h) * 60)).padStart(2, '0')}.`;
@@ -1522,6 +1618,7 @@ if (!params.has('nuevo') && loadGame()) {
 }
 $('newgame').onclick = () => { clearSave(); location.reload(); };
 dSel.value = game.diffName;
+readBest();
 showLog();
 // Primer cuadro detrás del menú.
 player.pos.y = heightAt(player.pos.x, player.pos.z) + EYE;
