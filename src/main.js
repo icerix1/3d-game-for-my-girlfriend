@@ -411,6 +411,7 @@ function stopBusy(finished) {
   game.busy = null; $('progress').hidden = true; actionSig = '';
   hands.stop();
   if (finished) b.done(); else { game.fishing = false; msg('Te moviste y lo dejaste a medias.'); }
+  if (game.panel === 'pack') drawPack();   // las recetas que llevan tiempo vuelven a estar disponibles
 }
 
 function lightFire(f) {
@@ -986,8 +987,9 @@ const CATS = ['Fuego', 'Herramientas', 'Campamento', 'Agua y comida', 'Abrigo'];
   for (const r of RECIPES) r.cat = CATS[CAT_OF[r[0]]];
 }
 // Receta nueva: mats se descuenta solo. req son las cosas que hay que haber tenido en la mano para que se anote (si no se dice, los materiales).
+// Las que llevan tiempo no se ofrecen en medio de otra acción larga: startBusy la pisaría sin cerrarla (pescando, la lanza quedaba en la mano).
 function recipe(name, cat, need, mats, o = {}) {
-  const ok = () => Object.keys(mats).every((k) => inv[k] >= mats[k]) && (!o.ok || o.ok());
+  const ok = () => !(o.busy && game.busy) && Object.keys(mats).every((k) => inv[k] >= mats[k]) && (!o.ok || o.ok());
   const go = () => { for (const k in mats) inv[k] -= mats[k]; o.run(); };
   const run = () => { if (o.busy) { openPanel(null); startBusy(o.busy[0], o.busy[1], () => { if (ok()) go(); }); } else go(); };
   const r = [name, need, ok, run, o.hide]; r.cat = cat; r.mats = mats; r.req = o.req || Object.keys(mats); RECIPES.push(r);
@@ -1002,14 +1004,17 @@ recipe('Afilar el hacha', 'Herramientas', '1 piedra', { piedra: 1 }, { req: ['ha
 // Tener algo en la mano por primera vez: se anotan las recetas que ya tienen todo lo suyo visto. silent: al cargar una partida de antes, sin avisos.
 function see(k, silent) {
   surv.seen[k] = 1;
-  let n = 0, one = '';
+  let n = 0, one = '', shown = false;
   for (const r of RECIPES) {
     if (!r.req || surv.known['r:' + r[0]] || !r.req.every((q) => surv.seen[q])) continue;
-    surv.known['r:' + r[0]] = 1; n++; one = r[0];
+    surv.known['r:' + r[0]] = 1; n++; one = r[0]; if (!(r[4] && r[4]())) shown = true;
   }
   if (!n || silent) return;
   pop(n === 1 ? 'Anotaste: ' + one : 'Anotaste ' + n + ' cosas para fabricar', 'big');
-  audio.pickup(); $('q-book').classList.add('new');
+  audio.pickup();
+  // Con la Mochila abierta el renglón nuevo se escribe ahí mismo; si no, el aro de la libreta avisa hasta que la abras.
+  // El aro solo se enciende si hay un renglón que ir a ver: afilar el hacha se anota al encontrarla, pero no se lista hasta que se gasta.
+  if (game.panel === 'pack') drawPack(); else if (shown) $('q-book').classList.add('new');
 }
 // La carne y el pescado frescos se echan a perder; se anota cuándo los conseguiste.
 function gotMeat() { surv.fresh.carne = Math.max(surv.fresh.carne || 0, 0) || FRESH; }
