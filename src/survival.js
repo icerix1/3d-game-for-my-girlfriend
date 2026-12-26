@@ -116,7 +116,7 @@ export class Survival {
   wearWord(k) {
     const r = this.wear[k] / this.wearMax[k], f = k !== 'filo';
     if (k === 'hacha' && this.wear.hacha <= 0) return 'sin filo';
-    return r > 0.6 ? '' : r > 0.3 ? (f ? 'usada' : 'usado') : r > 0.12 ? (f ? 'gastada' : 'gastado') : 'por romperse';
+    return r > 0.6 ? '' : r > 0.3 ? (f ? 'usada' : 'usado') : r > 0.12 ? (f ? 'gastada' : 'gastado') : k === 'hacha' ? 'casi sin filo' : 'por romperse';   // el hacha no se rompe: se desafila
   }
   invText() {
     const parts = Object.keys(this.inv).filter((k) => this.inv[k] > 0).map((k) => `${ITEMS[k].name} ${this.inv[k]}`);
@@ -323,7 +323,7 @@ export class Survival {
     s.prot = clamp(s.prot - (0.05 + Math.min(0.045, 0.015 * this.healing) + (fever ? 0.03 : 0)) * need * par * dt);
     s.fat = clamp(s.fat - (0.035 + 0.03 * clamp((45 - s.warmth) / 20, 0, 1)) * need * par * dt);
     s.thirst = clamp(s.thirst - (0.2 * need + (fever ? 0.1 : 0) + (this.parasites > 0 ? 0.05 : 0)) * dt);
-    s.energy = clamp(s.energy - (c.moving ? (c.sprint ? 0.3 : 0.13) * (1 + (1 - c.day) * 0.45) : 0.08) * (1 + load * 0.5) * (s.carb < 25 ? 1.25 : 1) * dt);
+    s.energy = clamp(s.energy - (c.moving ? (c.sprint ? 0.26 : 0.095) * (1 + (1 - c.day) * 0.45) : 0.055) * (1 + load * 0.5) * (s.carb < 25 ? 1.25 : 1) * dt);
 
     // Aliento: se gasta corriendo y vuelve al parar.
     if (c.sprint) s.stamina = clamp(s.stamina - (15 + load * 8) * dt);

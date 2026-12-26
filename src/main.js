@@ -307,7 +307,7 @@ const inPond = () => Math.hypot(player.pos.x - WORLD.pond.x, player.pos.z - WORL
 const rackReady = (r) => { let n = 0; for (const s of r.slots) if (s.p >= 1) n++; return n; };
 const rackHang = () => (inv.carne > 0 ? 'carne' : inv.pescado > 0 ? 'pescado' : null);
 const hasRash = () => { for (const w of surv.wounds) if (w.type === 'rash') return true; return false; };
-const RACK_WET = 'La lluvia lo moja y se pierde lo que había secado. Con un refugio a pocos pasos no se moja.';
+const RACK_WET = 'La lluvia lo moja: lo que estaba a medio secar vuelve atrás. Con un refugio a pocos pasos no se moja.';
 let wetToldT = -9;   // al colgar varias piezas seguidas bajo la lluvia se dice una sola vez
 // Pasa a la mochila hasta `want` piezas de k, las que entren, en un solo "+n". Devuelve cuántas pasaron.
 function pocket(k, want) {
@@ -634,7 +634,7 @@ function doAction(id) {
       // Ahumar gasta fuego: media leña por pieza. Para salvar una pieza apurado; para varias, el secadero no gasta nada.
       if (f.fuel < 60) { msg('El fuego está muy bajo para ahumar. Echale leña.'); return; }
       const k = inv.carne > 0 ? 'carne' : 'pescado';
-      startBusy('Ahumando…', 9, () => { if (inv[k] < 1) return; inv[k]--; inv.ahumado++; world.burnFire(f, 60); surv.soil(3); msg('Ahumado. Así no se echa a perder.'); }, RAW[k][1]);
+      startBusy('Ahumando…', 9, () => { if (inv[k] < 1) return; inv[k]--; inv.ahumado++; world.burnFire(f, 60); surv.soil(3); msg('Ahumado. Así no se echa a perder.' + (f.fuel <= 0 ? ' El fuego se consumió.' : '')); hint('ahumar', 'Ahumar gasta fuego: más o menos media leña por pieza. Para varias piezas rinde más el secadero.'); }, RAW[k][1]);
     }
     if (id === 'ember' && f.fuel > 0 && surv.can === 'vacia') { surv.can = 'brasas'; surv.ember = 620; audio.pickup(); hands.take('can'); msg('Llevás brasas en la lata. Duran unos diez minutos.'); }
     if (id === 'signal' && f.fuel > 0 && inv.hoja >= 4 && !f.signal) { inv.hoja -= 4; f.signal = 80; audio.pickup(); msg('Las hojas verdes hacen un humo espeso que sube derecho.'); }
@@ -1066,7 +1066,7 @@ recipe('Lanza con punta de piedra', 'Herramientas', '1 palo, 1 piedra y 1 de cor
 const dryAhead = () => waterDepth(player.pos.x + fwd.x * 1.5, player.pos.z + fwd.z * 1.5) < -0.2;
 recipe('Secadero', 'Campamento', '4 palos y 2 de cordel, en tierra seca', { palo: 4, cordel: 2 }, { req: ['cordel'], ok: dryAhead, run: () => {
   world.buildRig('rack', player.pos.x + fwd.x * 1.5, player.pos.z + fwd.z * 1.5); surv.soil(5);
-  openPanel(null); msg('Colgá carne o pescado. Con sol o con un fuego al lado se seca antes.');
+  openPanel(null); msg('Colgá carne o pescado. Con sol o con un fuego al lado se seca antes. La lluvia lo moja: mejor a pocos pasos de un refugio.');
 } });
 recipe('Canasto', 'Campamento', '4 palos, 4 hojas y 2 de cordel, en tierra seca', { palo: 4, hoja: 4, cordel: 2 }, { req: ['cordel'], ok: dryAhead, busy: ['Trenzando…', 5], run: () => {
   world.buildRig('cache', player.pos.x + fwd.x * 1.5, player.pos.z + fwd.z * 1.5); surv.soil(5);
@@ -1369,7 +1369,7 @@ function sleep(fire) {
     } else if (soaked) msg('Dormiste bajo la lluvia. Estás empapado y helado.');
     else if (fire) msg(fire.fuel > 0 ? 'Dormiste. El fuego sigue encendido.' : 'Dormiste. El fuego se apagó.');
     else if (ground) msg('Dormiste en el suelo. Te levantás molido.');
-    else msg('Dormiste en el refugio. Sin fuego, la noche se hizo larga.');
+    else msg(night ? 'Dormiste en el refugio. Sin fuego, la noche se hizo larga.' : 'Dormiste un rato en el refugio.');
     // Y el porqué, en un renglón: lo primero que restó (o las dos cosas, si dormiste mal).
     setTimeout(() => msg(q >= 0.85 ? 'Dormiste bien. Te levantás entero.' : q >= 0.55 ? 'Dormiste más o menos' + (why[0] ? ': ' + why[0] + '.' : '.') : why.length ? 'Dormiste mal: ' + why.slice(0, 2).join(' y ') + '.' : 'Dormiste mal.'), 1400);
   };

@@ -1059,7 +1059,7 @@ export function createWorld(scene, tex, Q) {
         const rate = wetting ? -0.5 : lit ? 2.5 : world.day > 0.5 ? 1 : 0.15;
         for (let i = r.slots.length - 1; i >= 0; i--) {
           const s = r.slots[i];
-          s.p = Math.min(1, Math.max(0, s.p + rate * sec / DRY[s.k]));
+          if (s.p < 1) s.p = Math.min(1, Math.max(0, s.p + rate * sec / DRY[s.k]));   // lo que ya secó no se vuelve a mojar
           if (s.p < 1 && (s.a += sec) > 2400) { r.slots.splice(i, 1); r.rotted = true; }   // demasiado tiempo colgado sin secarse: se pudre
         }
         syncRack(r);
