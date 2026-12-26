@@ -32,7 +32,8 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
 | Antorcha | X | Botón |
 | Notas / mapa | N / M | Botón de la libreta |
 | Revisar el cuerpo | B | Botón de la figura |
-| Dormir (junto al fuego) | R | Botón |
+| Dormir (junto al fuego, en un refugio o, sin fuerzas, en el suelo) | R | Botón |
+| Lavarte (en el agua o en el aljibe) | 1 | Botón |
 | Linterna | F | Botón de la linterna |
 | Acciones que no entran en pantalla | Tab (y el número del renglón) | Botón "Más" |
 
@@ -151,7 +152,8 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
   hace más frío y moverse cansa bastante más.
 - Caminar a oscuras se puede, pero tropezás; correr a oscuras lastima.
 - Dormir al descubierto sin que el fuego aguante la noche te resfría (fiebre).
-  Se cura durmiendo seco y abrigado.
+  Se cura durmiendo seco y abrigado. Un fuego prendido a pocos pasos cuenta
+  aunque no lo estés mirando.
 - Barrancos: se bajan despacio; corriendo cuesta abajo rodás y te lastimás.
   El barro de la orilla frena y correr por el arroyo te puede empapar.
 
@@ -172,6 +174,44 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
   que no pesan en la mochila. Al abrirlo (E), la pestaña Mochila pasa a ser la
   hoja de guardar: tocar un renglón pasa una cosa y "todo" pasa las que entren.
   Lo fresco no se guarda: se echaría a perder igual.
+- Fogón de piedras (6 piedras, junto a tu fuego): la leña rinde un cuarto más,
+  entra más leña y, cuando se apaga, guarda brasas unos minutos: se avivan
+  con E, sin yesca y sin fallar. La lluvia sin techo las apaga antes.
+- Reparo del fuego (3 palos, 4 hojas y 1 de cordel, junto a tu fuego): un
+  techito sobre la fogata. La lluvia ya no le llega.
+- Catre (4 palos y 2 de cordel, adentro del refugio, sobre la cama): se
+  descansa más, no pican los bichos, la noche sin fuego enfría menos y no te
+  ensuciás al dormir.
+
+**El largo plazo**
+- Lo que juntás vuelve a crecer, pero tarda: hojas y juncos, medio día; palos,
+  yesca, hongos, nueces, bayas y nidos, entre dos y tres días; hierbas y
+  raíces, casi cuatro. Cerca de donde estás (40 m) tarda el doble, y nada
+  reaparece a la vista: hay que salir a buscar cada vez más lejos. Después de
+  la lluvia salen hongos enseguida; después del viento hay ramas caídas. Las
+  piedras no vuelven. A los troncos les vuelve la leña muy de a poco.
+- La laguna tiene seis peces y el arroyo cuatro; vuelve uno cada tantas horas.
+  Con pocos, pescar cuesta más; sin ninguno, no sale nada (y la trampa de
+  peces espera). La caza también se agota: con la zona vacía, los lazos no
+  atrapan y los animales tardan en volver.
+- Mientras dormís el bosque sigue: rebrote, peces, trampas, colector y
+  secadero avanzan las horas que dormiste.
+- Dormir ya no repone siempre lo mismo. Suman el techo, la cama, el catre, la
+  pared y un fuego que aguante la noche; restan el suelo pelado, la lluvia, el
+  frío, la fiebre, una herida abierta, el hambre, la sed, las picaduras y el
+  tobillo torcido. Al despertar el juego dice cómo dormiste y por qué. Las
+  heridas vendadas cierran mientras dormís; las abiertas se infectan.
+- De día solo te dormís si estás cansado (una siesta de tres horas). Sin fuego
+  ni refugio, cuando ya no das más, te podés tirar a dormir en el suelo: se
+  descansa poco y mal y te pican los bichos; de noche, además, amanecés con
+  fiebre.
+- Dos noches malas seguidas dan insomnio: la noche siguiente se corta a las
+  cuatro horas. Se va con una noche buena.
+- Mugre: trabajar con las manos (fuego, refugio, cazar, pescar, vaciar
+  trampas, sacar raíces, caerte) ensucia. Sucio, comer te puede dar parásitos,
+  una venda sin hierba se puede infectar igual, los cortes se infectan antes y
+  las picaduras no se van. Lavarte en el agua o en el aljibe lo saca (tecla 1);
+  la lluvia también, de a poco. El reloj y la hoja Cuerpo avisan.
 
 **Pistas**
 - La primera vez que se da cada situación aparece una pista corta (fogata,
@@ -183,8 +223,9 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
 - En el menú, bajo "Opciones": dificultad (tranquila, normal, dura), gráficos,
   volumen, sensibilidad al mirar y tamaño de botones en celular.
 - La dificultad cambia cuánto dura la leña, el frío de la noche, cuánto gasta
-  el cuerpo (comida y agua) y cada cuánto pasan los sustos. Se elige al
-  empezar la partida.
+  el cuerpo (comida y agua), cada cuánto pasan los sustos, cuánto tarda el
+  bosque en rebrotar y cuánto aguanta la comida fresca. Se elige al empezar
+  la partida.
 - Pausa con P o el botón de pausa. El menú guarda las últimas partidas
   terminadas y la mejor marca. El reloj muestra la marca (en días) de la
   dificultad elegida y avisa cuando la pasás.
@@ -312,7 +353,7 @@ cuando la niebla los tapa.
 Parámetros en la URL: `?semilla=0&hora=23&cordura=20&palos=6` arranca de noche, con poca
 cordura y con palos; `?q=baja|media|alta` fuerza la calidad y
 `?clima=clear|overcast|rain|storm` el clima inicial; `?prot=20&carb=20&grasa=20`
-fijan lo que el cuerpo tiene de cada cosa; `?flora=2` arranca con las seis plantas ya conocidas. En la consola, `__game.mind.trigger(0, 'whisper')` dispara
+fijan lo que el cuerpo tiene de cada cosa; `?mugre=80` arranca sucio; `?flora=2` arranca con las seis plantas ya conocidas. En la consola, `__game.mind.trigger(0, 'whisper')` dispara
 un evento (`snap`, `silence`, `follow`, `knock`, `flicker`, `firelie`,
 `whisper`, `cairn`, `breath`).
 

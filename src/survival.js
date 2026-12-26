@@ -43,6 +43,8 @@ export const AILMENTS = {
   frio: ['Con frío', 'Si seguís bajando, perdés salud.', 'Fuego, techo, poncho o manta.'],
   agotado: ['Agotado', 'Todo cuesta más y la cabeza se resiente.', 'Dormir junto al fuego o bajo techo.'],
   picaduras: ['Picaduras', 'Pican. Cuesta dormir y te ponen nervioso.', 'Se van solas en un rato. Una hierba machacada las calma antes.'],
+  sucio: ['Sucio', 'Comer o curarte con las manos así te puede enfermar.', 'Lavarte en el agua.'],
+  insomnio: ['Insomnio', 'Dormís pocas horas y no rendís.', 'Una noche buena: cama, techo y fuego.'],
 };
 const EMPTY = 'No te queda nada: perdés salud.';
 // Cuántos usos aguanta cada herramienta. El hacha no se rompe: pierde el filo y se afila con una piedra.
@@ -83,6 +85,10 @@ export class Survival {
     this.spearTip = false;      // la lanza tiene punta de piedra: aguanta más y acierta más
     this.seen = {};             // materiales y herramientas que alguna vez tuviste en la mano: con eso se anotan las recetas
     this.onBreak = null;        // (k) => … lo pone main: la herramienta k llegó a cero
+    this.dirt = 10;             // mugre, 0..100: arriba de 50 comer y vendarte es un riesgo, hasta que te lavás
+    this.insomnia = 0;          // noches malas seguidas (hasta 2): con dos, dormís pocas horas
+    this.lastSleep = 1;         // qué tan bien dormiste la última vez (0.25 a 1.1)
+    this.parasiteWhy = '';      // 'manos': los parásitos que vienen son de comer sucio, no del agua
   }
 
   weight() { let w = this.can ? 0.4 : 0; for (const k in this.inv) w += this.inv[k] * ITEMS[k].w; return w; }
@@ -92,6 +98,9 @@ export class Survival {
     if (this.weight() + ITEMS[k].w * n > this.maxW() + 0.001) { this.msg('No podés cargar más peso.'); return false; }
     this.inv[k] += n; if (this.onAdd) this.onAdd(k, n); return true;
   }
+  soil(n) { this.dirt = clamp(this.dirt + n); }
+  // Comer con las manos sucias: arriba de 50 de mugre puede dar parásitos (20 % con 75, 40 % con 100).
+  dirtyMeal() { if (this.dirt > 50 && this.parasites <= 0 && !(this.parasiteIn > 0) && Math.random() < (this.dirt - 50) / 125) { this.parasiteIn = 25; this.parasiteWhy = 'manos'; } }
   // Gasta n usos de una herramienta. Avisa cuando le queda poco y cuando se rompe. Devuelve si todavía servía.
   useTool(k, n = 1) {
     if (!this.tools[k] || this.wear[k] <= 0) return false;
@@ -165,6 +174,7 @@ export class Survival {
     else if (this.inv.hoja > 0) this.inv.hoja--;
     else return 'Necesitás una hoja grande para vendarla.';
     w.bandaged = true; w.t = 0;
+    if (!w.herb && this.dirt > 50) w.dirty = true;   // vendada con las manos sucias y sin hierba: puede infectarse igual
     return 'Vendaste el corte con una hoja.';
   }
 
@@ -183,6 +193,8 @@ export class Survival {
     if (this.stats.fat < 25) s.push('Sin reservas');
     if (this.wet > 0.35) s.push('Mojado');
     if (this.overloaded) s.push('Sobrecargado');
+    if (this.dirt > 50) s.push('Sucio');
+    if (this.insomnia >= 2) s.push('Insomnio');
     return s;
   }
   get fever() { return this.chill > 0 || this.wounds.some((w) => w.infected); }   // los parásitos ya no dan fiebre: son otro mal, largo
@@ -215,6 +227,8 @@ export class Survival {
     put('frio', s.warmth < 35, s.warmth < 25 ? 1 : 20, s.warmth < 25 && 'Te estás congelando: perdés salud rápido.');
     put('agotado', s.energy < 20, s.energy <= 0 ? 3 : 20, s.energy <= 0 && 'No das más: perdés salud.');
     put('picaduras', rash, 20);
+    put('sucio', this.dirt > 50, 20);
+    put('insomnio', this.insomnia >= 2, 20);
     out.sort((a, b) => a.rank - b.rank);
     return all || out.length <= 8 ? out : out.slice(0, 8);
   }
@@ -224,7 +238,7 @@ export class Survival {
   save() {
     return { stats: { ...this.stats }, inv: { ...this.inv }, tools: { ...this.tools }, can: this.can, wounds: this.wounds, poison: this.poison, parasites: this.parasites,
       poisonIn: this.poisonIn || 0, parasiteIn: this.parasiteIn || 0, wet: this.wet, toxicMush: this.toxicMush, chill: this.chill, fresh: this.fresh, ember: this.ember, canteen: this.canteen, known: this.known, pep: this.pep, suspect: this.suspect,
-      wear: { ...this.wear }, wearMax: { ...this.wearMax }, spearTip: this.spearTip, seen: this.seen };
+      wear: { ...this.wear }, wearMax: { ...this.wearMax }, spearTip: this.spearTip, seen: this.seen, dirt: this.dirt, insomnia: this.insomnia, lastSleep: this.lastSleep };
   }
   load(d) {
     // Partidas de antes: tenían una sola barra de hambre; las tres arrancan de ese valor.
@@ -238,6 +252,7 @@ export class Survival {
     // Partidas de antes: las herramientas cargan enteras. seen === null avisa a main que tiene que armarlo con lo que llevás.
     this.wear = Object.assign({ filo: WEAR.filo, lanza: WEAR.lanza, hacha: WEAR.hacha }, d.wear); Object.assign(this.wearMax, d.wearMax);
     this.spearTip = !!d.spearTip; this.seen = d.seen || null;
+    this.dirt = d.dirt ?? 10; this.insomnia = d.insomnia || 0; this.lastSleep = d.lastSleep ?? 1;
     this.limping = this.wounds.some((w) => w.type === 'sprain'); this.sprained = this.wounds.some((w) => w.type === 'sprain' && !w.bandaged);
   }
   // Dormir baja la fiebre y limpia el estómago.
@@ -294,7 +309,7 @@ export class Survival {
     return true;
   }
 
-  // c: { day, cloud, rain, byFire, wading, sheltered, moving, sprint, lightOn }
+  // c: { day, cloud, rain, byFire, wading, sheltered, moving, sprint, lightOn, need, cold, pace, walled, spoil }
   update(dt, c) {
     const s = this.stats, night = 1 - c.day;
     let dh = 0;
@@ -321,6 +336,9 @@ export class Survival {
     if (rained) this.wet = Math.min(1, this.wet + c.rain * 0.03 * dt * (this.tools.poncho ? 0.45 : 1));
     else this.wet = Math.max(0, this.wet - (c.byFire ? 0.04 : 0.006) * dt);
     if (c.wading) this.wet = Math.max(this.wet, 0.6);
+    // La mugre se junta andando y la lluvia la lava de a poco.
+    if (c.moving) this.dirt = clamp(this.dirt + 0.006 * dt);
+    if (rained) this.dirt = clamp(this.dirt - 0.04 * c.rain * dt);
     if (rained && this.can === 'vacia' && (this.rainFill += dt * c.rain) > 30) { this.can = 'limpia'; this.rainFill = 0; this.msg('La lata se llenó con agua de lluvia.'); }
 
     // Temperatura
@@ -338,6 +356,7 @@ export class Survival {
     if (s.energy < 20) ds -= 0.15;
     if (s.warmth < 25) ds -= 0.1;
     if (fever) ds -= 0.14;
+    if (this.dirt > 80) ds -= 0.03;
 
     // Heridas
     let healing = 0, sig = 0, sprained = false, limping = false;
@@ -345,7 +364,8 @@ export class Survival {
       const w = this.wounds[i];
       w.t += dt * (w.bandaged && s.prot < 25 ? 0.5 : 1) * (c.wading && !w.bandaged && w.type === 'cut' ? 3 : 1);
       // Picaduras: solo pican (nunca sacan salud ni se infectan) y se van solas.
-      if (w.type === 'rash') { sig |= 262144; ds -= 0.02; if (w.t > 320) { this.wounds.splice(i, 1); this.dirty = true; this.msg('Las picaduras ya no pican.'); } continue; }
+      // Sucio no se van: el reloj de la roncha se frena (deshace el w.t += dt de arriba) hasta que te lavás o la tratás. Nada más cambia.
+      if (w.type === 'rash') { if (this.dirt > 60) w.t -= dt; sig |= 262144; ds -= 0.02; if (w.t > 320) { this.wounds.splice(i, 1); this.dirty = true; this.msg('Las picaduras ya no pican.'); } continue; }
       // Torcedura: cierra con tiempo, antes si está entablillada; caminando el tiempo corre a la mitad.
       if (w.type === 'sprain') {
         sig |= 524288;
@@ -358,8 +378,10 @@ export class Survival {
       if (!w.bandaged) {
         sig |= 1;
         lose(0.06, 'la pérdida de sangre');
-        if (!w.infected && w.t > 100) { w.infected = true; this.dirty = true; this.msg('Una herida te late y está caliente. Revisate el cuerpo.'); }
+        if (!w.infected && w.t > 100 * (1 - this.dirt / 200)) { w.infected = true; this.dirty = true; this.msg('Una herida te late y está caliente. Revisate el cuerpo.'); }
       } else if (!w.infected) {
+        // Vendada con las manos sucias: una sola tirada, mitad de las veces se infecta debajo de la venda.
+        if (w.dirty && !w.rolled && w.t > 80) { w.rolled = true; if (Math.random() < 0.5) { w.infected = true; w.bandaged = false; this.dirty = true; this.msg('Una herida te late y está caliente. Revisate el cuerpo.'); continue; } }
         if (w.t > (w.herb ? 60 : 120)) { this.wounds.splice(i, 1); this.dirty = true; this.msg('Una herida ya cerró.'); } else healing++;
       }
     }
@@ -371,12 +393,12 @@ export class Survival {
       this.msg('Se te da vuelta el estómago. Eso que comiste no era bueno.');
       if (this.suspect >= 0) { if (this.onLearn) this.onLearn(this.suspect); this.suspect = -1; this.msg('Era eso. Anotado: no se come.'); }
     }
-    if (this.parasiteIn > 0 && (this.parasiteIn -= dt) <= 0) { this.parasites = 110; this.msg('Te retuerce la panza. El agua sin hervir te cayó mal.'); }
+    if (this.parasiteIn > 0 && (this.parasiteIn -= dt) <= 0) { this.parasites = 110; this.msg(this.parasiteWhy === 'manos' ? 'Te retuerce la panza. Comiste con las manos sucias.' : 'Te retuerce la panza. El agua sin hervir te cayó mal.'); this.parasiteWhy = ''; }
     // Lo fresco se echa a perder: carne y pescado crudos en un día, asados en casi dos. Lo ahumado no.
     for (const k in SPOIL) {
       if (this.inv[k] <= 0) { delete this.fresh[k]; continue; }
       if (this.fresh[k] === undefined) this.fresh[k] = SPOIL[k];
-      if ((this.fresh[k] -= dt) <= 0) { this.inv[k] = 0; delete this.fresh[k]; this.msg(ITEMS[k].name + ': se echó a perder. Ahumado hubiera durado.'); }
+      if ((this.fresh[k] -= dt * (c.spoil || 1)) <= 0) { this.inv[k] = 0; delete this.fresh[k]; this.msg(ITEMS[k].name + ': se echó a perder. Ahumado hubiera durado.'); }
     }
     if (this.ember > 0 && (this.ember -= dt) <= 0) { this.ember = 0; if (this.can === 'brasas') { this.can = 'vacia'; this.msg('Las brasas de la lata se apagaron.'); } }
     if (this.chill > 0) { this.chill -= dt * 0.25; lose(0.05, 'la fiebre'); }
@@ -402,6 +424,7 @@ export class Survival {
     if (s.fat < 25) sig |= 4096; if (s.fat <= 0) sig |= 8192;
     if (s.warmth < 35) sig |= 16384; if (s.warmth < 25) sig |= 32768;
     if (s.energy < 20) sig |= 65536; if (s.energy <= 0) sig |= 131072;
+    if (this.dirt > 50) sig |= 1048576; if (this.insomnia >= 2) sig |= 2097152;
     if (sig !== this.condSig) { this.condSig = sig; this.dirty = this.condDirty = true; }
   }
 }
@@ -435,7 +458,7 @@ export function renderBody(surv, el, onTreat) {
 }
 
 export function bodySummary(surv) {
-  const n = surv.wounds.length, tail = ' ' + (surv.wet > 0.35 ? 'Mojado' : 'Seco') + ', ' + (surv.stats.warmth < 35 ? 'con frío' : 'abrigado') + '.';
+  const n = surv.wounds.length, tail = ' ' + (surv.wet > 0.35 ? 'Mojado' : 'Seco') + ', ' + (surv.stats.warmth < 35 ? 'con frío' : 'abrigado') + '.' + ` ${surv.dirt > 50 ? 'Sucio' : 'Limpio'}, ${surv.lastSleep >= 0.75 ? 'descansado' : 'mal dormido'}.`;
   if (!n) return 'No ves ninguna herida.' + tail;
   return 'Tocá una herida para tratarla. ' + `Tenés ${surv.inv.hoja} hoja(s) y ${surv.inv.hierba} hierba(s).` + tail;
 }

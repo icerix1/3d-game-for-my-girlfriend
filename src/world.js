@@ -6,6 +6,8 @@ import { SPECIES } from './flora.js';
 import { createSky, createWaterMaterial } from './fx.js';
 
 export { WORLD, heightAt, waterDepth, lerp };
+// Lo que juntás vuelve a crecer: segundos hasta que reaparece (a ritmo 1). Lo que no está acá (piedras, latas, mochilas) no vuelve.
+export const REGROW = { stick: 2400, tinder: 2250, mushroom: 3000, herb: 4500, root: 4500, nut: 3000, nest: 3750 };
 
 export function createWorld(scene, tex, Q) {
   const rng = mulberry32(1337 + WORLD.seed);
@@ -851,13 +853,36 @@ export function createWorld(scene, tex, Q) {
     g.add(ember);
     g.position.set(x, heightAt(x, z), z);
     scene.add(g);
-    const fire = { x, z, y: g.position.y, group: g, ember, fuel: 0, fake: false, roofed: false, coal: 0, burnt: 0 };   // coal: carbón listo para sacar; burnt: lo quemado desde el último pedazo
+    // coal: carbón listo para sacar; burnt: lo quemado desde el último pedazo; stone/cover: fogón y reparo; embers: segundos de brasas vivas
+    const fire = { x, z, y: g.position.y, group: g, ember, fuel: 0, fake: false, roofed: false, coal: 0, burnt: 0, stone: false, cover: false, embers: 0 };
     fires.push(fire);
     return fire;
   }
 
   const shelters = [];
   const leafRoofMat = leafMaterial(tex, 0x7c8a6c);
+  // Mejoras del fuego: fogón de piedras (la leña rinde más y quedan brasas) y reparo de hojas (la lluvia no le llega).
+  function upgradeFire(f, kind) {
+    if (f[kind]) return;
+    f[kind] = true;
+    const b = new Builder(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+    if (kind === 'stone') {
+      for (let i = 0; i < 10; i++) {
+        const a = i * 0.6283;
+        b.add(rockGeo, m.compose(v.set(Math.cos(a) * 0.72, i % 2 ? 0.2 : 0.08, Math.sin(a) * 0.72), q.setFromEuler(e.set(i * 1.7, i * 2.3, i * 0.9)), one.setScalar(0.2)));
+      }
+      f.group.add(new THREE.Mesh(b.build(), rockMat));
+    } else {
+      // Tres varas que se juntan arriba del fuego y seis hojas grandes que caen desde la punta.
+      const top = new THREE.Vector3(0, 1.9, 0), up = new THREE.Vector3(0, 1, 0), leaves = new Builder();
+      for (let i = 0; i < 3; i++) {
+        const a = 0.5 + i * 2.094, foot = new THREE.Vector3(Math.cos(a) * 0.62, 0, Math.sin(a) * 0.62);
+        b.add(new THREE.CylinderGeometry(0.03, 0.03, 2.0, 5), m.compose(v.copy(foot).lerp(top, 0.5), q.setFromUnitVectors(up, top.clone().sub(foot).normalize()), one));
+      }
+      for (let i = 0; i < 6; i++) leaves.strip(v.set(0, 1.75, 0), i * 1.0472, 1.0, 0.62, 0.35, 0.1, ATLAS.bigleaf, 0, 3);
+      f.group.add(new THREE.Mesh(b.build(), woodMat), new THREE.Mesh(leaves.build(), leafRoofMat));
+    }
+  }
 
   function buildShelter(x, z, yaw) {
     // Media agua: dos horcones, un travesaño y varas apoyadas, tapadas con hojas grandes.
@@ -881,18 +906,26 @@ export function createWorld(scene, tex, Q) {
     g.position.set(x, heightAt(x, z), z); g.rotation.y = yaw;
     scene.add(g);
     const s = { x, z, yaw };
-    s.group = g; s.bed = false; s.wall = false;
+    s.group = g; s.bed = false; s.wall = false; s.cot = false;
     shelters.push(s);
     return s;
   }
-  // Mejoras del refugio: cama de hojas (se descansa mejor) y pared de ramas (corta el viento).
+  const COT_Z = 0.25;   // el catre va corrido hacia la parte alta del techo
+  // Mejoras del refugio: cama de hojas (se descansa mejor), pared de ramas (corta el viento) y catre (la cama, separada del suelo).
   function upgradeShelter(s, kind) {
     if (s[kind]) return;
     s[kind] = true;
     const b = new Builder();
     if (kind === 'bed') {
       for (let i = 0; i < 9; i++) b.strip(new THREE.Vector3(-0.8 + (i % 3) * 0.75, 0.06 + (i % 2) * 0.02, -0.5 + Math.floor(i / 3) * 0.45), i * 2.1, 0.9, 0.5, 0.02, 0.03, ATLAS.bigleaf, 0, 3);
-      const m = new THREE.Mesh(b.build(), leafRoofMat); m.receiveShadow = shadows; s.group.add(m);
+      const m = new THREE.Mesh(b.build(), leafRoofMat); m.receiveShadow = shadows; s.group.add(m); s.bedMesh = m;
+    } else if (kind === 'cot') {
+      // Cuatro patas, dos largueros y seis travesaños; la cama de hojas sube y queda encima.
+      for (const sx of [-0.9, 0.9]) for (const sz of [-0.35, 0.35]) b.add(new THREE.CylinderGeometry(0.03, 0.03, 0.3, 5).translate(sx, 0.15, COT_Z + sz));
+      for (const sz of [-0.35, 0.35]) b.add(new THREE.CylinderGeometry(0.025, 0.025, 1.9, 5).rotateZ(Math.PI / 2).translate(0, 0.28, COT_Z + sz));
+      for (let i = 0; i < 6; i++) b.add(new THREE.CylinderGeometry(0.02, 0.02, 0.8, 5).rotateX(Math.PI / 2).translate(-0.8 + i * 0.32, 0.31, COT_Z));
+      const m = new THREE.Mesh(b.build(), woodMat); m.castShadow = shadows; s.group.add(m);
+      if (s.bedMesh) { s.bedMesh.position.set(0, 0.3, COT_Z); s.bedMesh.scale.set(0.62, 1, 0.45); s.bedMesh.updateMatrix(); }   // las hojas, juntas sobre el catre
     } else {
       for (const side of [-1, 1]) for (let i = 0; i < 6; i++) {
         const z = 0.85 - i * 0.36, top = 1.5 - i * 0.27;
@@ -984,13 +1017,72 @@ export function createWorld(scene, tex, Q) {
     cairns.push(g);
   }
 
-  let slowT = 1, shadowT = 1, fireShadowT = 1;
+  // Peces de la laguna y del arroyo, y caza menor: se gastan y vuelven de a uno (kT: segundos juntados para el próximo).
+  const stock = { pond: 6, pondT: 0, stream: 4, streamT: 0, game: 4, gameT: 0 };
+  // Lo que pasa solo con el tiempo: rebrote, trampas, secadero y lo que se repone. sec: segundos que pasaron.
+  // Despierto se llama unas veces por segundo; dormido (asleep), una vez con toda la noche, sin tocar lo que se ve.
+  function tick(sec, p, wx, asleep) {
+    for (const it of items) {
+      // Cerca de donde andás todo tarda el doble: hay que salir a buscar más lejos.
+      const d = Math.abs(it.x - p.x) + Math.abs(it.z - p.z), k = (d < 40 ? 0.5 : 1) * (wx.grow || 1);
+      if (!asleep && it.alive) it.mesh.visible = d < env.fogRange;
+      if (it.full === false) {
+        if ((it.regrow -= sec * k) <= 0) {
+          it.full = true; (it.part || it.mesh).visible = true;
+          if (!it.part) { it.mesh.scale.multiplyScalar(2); it.mesh.updateMatrix(); }
+        }
+      } else if (!it.alive && it.back > 0) {
+        // El viento tira ramas, la yesca no se seca con el suelo mojado y los hongos salen con la lluvia.
+        const f = it.type === 'stick' ? (wx.wind > 0.6 ? 3 : 1) : it.type === 'tinder' ? (wet.value > 0.5 ? 0 : 1) : it.type === 'mushroom' ? (wet.value > 0.5 ? 10 : 1) : 1;
+        it.back -= sec * k * f;
+        if (it.back <= 0) { if (d > 25) { it.alive = true; it.back = 0; } else it.back = 1; }   // no aparece delante tuyo: espera a que te alejes
+      }
+      if (it.left !== undefined && it.left < 3) { it.back = (it.back || 4500) - sec * k; if (it.back <= 0) { it.left++; it.back = 0; } }   // al tronco se le va soltando leña
+    }
+    for (const r of rigs) {
+      // El lazo: cae algo solo si no estás cerca y si queda qué cazar. La trampa: un pez cada unas 4 horas de juego, mientras haya en el arroyo.
+      if (r.type === 'snare') { if (r.n < 1 && stock.game > 0 && Math.hypot(r.x - p.x, r.z - p.z) > 18 && (r.t += sec) > 150) { r.t = 0; r.n = 1; stock.game--; } }
+      else if (r.type === 'trap') {
+        if (r.n < 2 && stock.stream > 0) {
+          r.t += sec;
+          while (r.n < 2 && r.t > 110 && stock.stream > 0) { r.t -= 110; r.n++; stock.stream--; }
+          if (r.n >= 2) r.t = 0;
+        }
+      } else if (r.type === 'collector') { if (wx.rain > 0.15 && r.n < 3 && (r.t += sec * wx.rain) > 22) { r.t = 0; r.n++; } }
+      else if (r.type === 'rack') {
+        // Seca rápido con un fuego al lado, a su ritmo con sol, casi nada de noche; la lluvia sin techo lo deshace.
+        // wet queda a la vista (el botón y el mensaje del secadero lo dicen): si no, lo secado se pierde sin que se sepa por qué.
+        const wetting = r.wet = wx.rain > 0.15 && !nearShelter(r.x, r.z, 3.6);
+        if (!r.slots.length) continue;
+        let lit = false;
+        for (const f of fires) if (f.fuel > 0 && Math.hypot(f.x - r.x, f.z - r.z) < 3.5) lit = true;
+        const rate = wetting ? -0.5 : lit ? 2.5 : world.day > 0.5 ? 1 : 0.15;
+        for (let i = r.slots.length - 1; i >= 0; i--) {
+          const s = r.slots[i];
+          s.p = Math.min(1, Math.max(0, s.p + rate * sec / DRY[s.k]));
+          if (s.p < 1 && (s.a += sec) > 2400) { r.slots.splice(i, 1); r.rotted = true; }   // demasiado tiempo colgado sin secarse: se pudre
+        }
+        syncRack(r);
+      }
+    }
+    // Se reponen de a uno. Dormido pueden entrar varios en la misma llamada; con el cupo lleno el reloj no corre.
+    const s = stock;
+    if (s.pond < 6) { s.pondT += sec; while (s.pond < 6 && s.pondT >= 400) { s.pondT -= 400; s.pond++; } if (s.pond >= 6) s.pondT = 0; }
+    if (s.stream < 4) { s.streamT += sec; while (s.stream < 4 && s.streamT >= 600) { s.streamT -= 600; s.stream++; } if (s.stream >= 4) s.streamT = 0; }
+    if (s.game < 4) { s.gameT += sec; while (s.game < 4 && s.gameT >= 750) { s.gameT -= 750; s.game++; } if (s.game >= 4) s.gameT = 0; }
+  }
+
+  let slowT = 1, ticked = false, shadowT = 1, fireShadowT = 1;   // slowT arranca pasado para que la primera pasada sea enseguida
   const lastDir = new THREE.Vector3(), lastSnap = new THREE.Vector3(1e9, 0, 0);
   const world = {
     items, fires, shelters, cairns, camps, day: 1, fireLight, buildFire, buildShelter, addCairn, env,
     sheltered: (p) => nearShelter(p.x, p.z, 1.7),
     shelterAt: (p) => shelters.find((s) => Math.hypot(s.x - p.x, s.z - p.z) < 1.7) || roofs.find((s) => Math.hypot(s.x - p.x, s.z - p.z) < 2.3) || null,
-    upgradeShelter, rigs, buildRig, syncRack, places, counts, isClearing: (x, z) => density(x, z) < 0.4,
+    upgradeShelter, upgradeFire, rigs, buildRig, syncRack, places, counts, stock, isClearing: (x, z) => density(x, z) < 0.4,
+    // Juntar algo del suelo: desaparece y, si es de lo que vuelve, empieza a contar.
+    pick(it) { it.alive = false; it.back = REGROW[it.type] || 0; },
+    // Pasan `sec` segundos de mundo de una vez (dormido): rebrote, peces, caza, trampas y secadero.
+    elapse(sec, p, wx) { tick(sec, p, wx, true); },
     // Quema leña de una fogata. Cada 200 quemados dejan un pedazo de carbón (hasta 3), que se saca cuando se apaga.
     burnFire(f, amount) {
       const use = Math.min(f.fuel, amount);
@@ -1107,33 +1199,7 @@ export function createWorld(scene, tex, Q) {
 
       // Visibilidad y rebrote se revisan unas pocas veces por segundo, no en cada cuadro.
       if ((slowT += dt) > 0.3) {
-        for (const it of items) {
-          if (it.alive) it.mesh.visible = Math.abs(it.x - p.x) + Math.abs(it.z - p.z) < env.fogRange;
-          if (it.full === false && (it.regrow -= slowT) <= 0) {
-            it.full = true; (it.part || it.mesh).visible = true;
-            if (!it.part) { it.mesh.scale.multiplyScalar(2); it.mesh.updateMatrix(); }
-          }
-        }
-        for (const r of rigs) {
-          if (r.type === 'snare') { if (r.n < 1 && Math.hypot(r.x - p.x, r.z - p.z) > 18 && (r.t += slowT) > 150) { r.t = 0; r.n = 1; } }   // cae algo solo si no estás cerca
-          else if (r.type === 'trap') { if (r.n < 2 && (r.t += slowT) > 110) { r.t = 0; r.n++; } }   // un pez cada unas 4 horas de juego
-          else if (r.type === 'collector') { if (wx.rain > 0.15 && r.n < 3 && (r.t += slowT * wx.rain) > 22) { r.t = 0; r.n++; } }
-          else if (r.type === 'rack') {
-            // Seca rápido con un fuego al lado, a su ritmo con sol, casi nada de noche; la lluvia sin techo lo deshace.
-            // wet queda a la vista (el botón y el mensaje del secadero lo dicen): si no, lo secado se pierde sin que se sepa por qué.
-            const wetting = r.wet = wx.rain > 0.15 && !nearShelter(r.x, r.z, 3.6);
-            if (!r.slots.length) continue;
-            let lit = false;
-            for (const f of fires) if (f.fuel > 0 && Math.hypot(f.x - r.x, f.z - r.z) < 3.5) lit = true;
-            const rate = wetting ? -0.5 : lit ? 2.5 : world.day > 0.5 ? 1 : 0.15;
-            for (let i = r.slots.length - 1; i >= 0; i--) {
-              const s = r.slots[i];
-              s.p = Math.min(1, Math.max(0, s.p + rate * slowT / DRY[s.k]));
-              if (s.p < 1 && (s.a += slowT) > 2400) { r.slots.splice(i, 1); r.rotted = true; }   // demasiado tiempo colgado sin secarse: se pudre
-            }
-            syncRack(r);
-          }
-        }
+        tick(ticked ? slowT : 0, p, wx, false); ticked = true;   // la primera pasada solo acomoda lo que se ve: al cargar no pasa tiempo
         for (const c of terrainChunks) c.m.visible = Math.hypot(c.x - p.x, c.z - p.z) < env.fogRange * 1.15 + c.r;
         slowT = 0;
       }
@@ -1141,12 +1207,17 @@ export function createWorld(scene, tex, Q) {
       // Fogatas: consumo (más rápido bajo la lluvia sin techo), brasas, y la "mentira" de verla apagada.
       let lightFire = null, ld = Infinity;
       for (const f of fires) {
-        f.roofed = nearShelter(f.x, f.z, 3.6);
-        if (f.fuel > 0) world.burnFire(f, dt * (wx.burn || 1) * (1 + (f.roofed ? 0 : wx.rain * 3)));
+        f.roofed = f.cover || nearShelter(f.x, f.z, 3.6);
+        const rainK = 1 + (f.roofed ? 0 : wx.rain * 3);
+        if (f.fuel > 0) {
+          world.burnFire(f, dt * (wx.burn || 1) * (f.stone ? 0.75 : 1) * rainK);
+          if (f.fuel <= 0) f.embers = f.stone ? 300 : 0;   // el fogón guarda brasas; la fogata suelta se apaga del todo
+        } else if (f.embers > 0) f.embers -= dt * rainK;
         const d = Math.hypot(f.x - p.x, f.z - p.z);
         if (f.fake && d < 4.5) f.fake = false;
         const shown = f.fuel > 0 && !f.fake;
-        f.ember.visible = shown;
+        f.ember.visible = shown || f.embers > 0;   // las brasas se ven; la luz necesita leña
+        f.ember.material.color.setHex(shown ? 0xff5a14 : 0x8a2408);
         if (shown && d < ld) { ld = d; lightFire = f; }
       }
       if (lightFire) {

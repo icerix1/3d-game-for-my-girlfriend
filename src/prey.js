@@ -35,13 +35,13 @@ export function createPrey(scene, shadows) {
   }
   const api = {
     list, near: null,
-    // s: { pos, moving, sprint, slow, day, rain, dt, t }
+    // s: { pos, moving, sprint, slow, day, rain, stock }. stock: caza menor que queda; en cero no vuelve ninguno (los que ya andan, siguen)
     update(dt, s) {
       let near = null;
       for (const a of list) {
         const dx = a.x - s.pos.x, dz = a.z - s.pos.z, d = Math.hypot(dx, dz);
         if (a.state === 'gone') {
-          if ((a.t -= dt) > 0 || s.day < 0.3 || s.rain > 0.5) continue;
+          if ((a.t -= dt) > 0 || s.day < 0.3 || s.rain > 0.5 || s.stock < 1) continue;
           const ang = Math.random() * 6.283, r = rnd(22, 34), x = s.pos.x + Math.cos(ang) * r, z = s.pos.z + Math.sin(ang) * r;
           if (waterDepth(x, z) > -0.4 || Math.hypot(x, z) > 175) { a.t = 3; continue; }
           a.x = x; a.z = z; a.state = 'idle'; a.dir = Math.random() * 6.283; a.moveT = rnd(1, 4); a.mesh.visible = true;
