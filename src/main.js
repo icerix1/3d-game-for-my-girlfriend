@@ -303,6 +303,8 @@ const inPond = () => Math.hypot(player.pos.x - WORLD.pond.x, player.pos.z - WORL
 // Secadero: cuántas piezas ya están secas, y qué tenés para colgar. Sin listas nuevas: se pregunta diez veces por segundo.
 const rackReady = (r) => { let n = 0; for (const s of r.slots) if (s.p >= 1) n++; return n; };
 const rackHang = () => (inv.carne > 0 ? 'carne' : inv.pescado > 0 ? 'pescado' : null);
+const RACK_WET = 'La lluvia lo moja y se pierde lo que había secado. Con un refugio a pocos pasos no se moja.';
+let wetToldT = -9;   // al colgar varias piezas seguidas bajo la lluvia se dice una sola vez
 // Pasa a la mochila hasta `want` piezas de k, las que entren, en un solo "+n". Devuelve cuántas pasaron.
 function pocket(k, want) {
   let n = 0;
@@ -352,7 +354,7 @@ function availableActions() {
         const ready = rackReady(r), hk = rackHang(), room = r.slots.length < 4;
         if (ready) a.push(['use', 'Sacar lo seco (' + ready + ')', 'E']);
         if (hk && room) a.push([ready ? 'alt' : 'use', 'Colgar ' + hk, ready ? 'G' : 'E']);
-        if (!ready && !(hk && room)) a.push(['use', r.slots.length ? 'Secadero: todavía le falta' : 'Secadero vacío', 'E']);
+        if (!ready && !(hk && room)) a.push(['use', r.slots.length ? (r.wet ? 'Secadero: se está mojando' : 'Secadero: todavía le falta') : 'Secadero vacío', 'E']);
       } else if (r.type === 'cache') a.push(['use', 'Abrir el canasto', 'E']);
       else {
         a.push(['use', r.n > 0 ? `Beber del colector (${r.n})` : 'Colector vacío', 'E']);
@@ -583,8 +585,8 @@ function doAction(id) {
         // Lo seco pasa a la mochila; lo que no entra queda colgado (seco no se pudre).
         let n = pocket('seco', ready);
         if (n) { for (let i = r.slots.length - 1; i >= 0 && n > 0; i--) if (r.slots[i].p >= 1) { r.slots.splice(i, 1); n--; } world.syncRack(r); hands.take('meat'); }
-      } else if (hk && room && id === (ready ? 'alt' : 'use')) { inv[hk]--; r.slots.push({ k: hk, p: 0, a: 0 }); world.syncRack(r); hands.give(hk === 'carne' ? 'meat' : 'fish'); audio.pickup(); }
-      else if (id === 'use' && !rot) msg(r.slots.length ? 'Todavía le falta. Con sol o con un fuego cerca se seca antes.' : 'Colgá carne o pescado crudos para secarlos.');
+      } else if (hk && room && id === (ready ? 'alt' : 'use')) { inv[hk]--; r.slots.push({ k: hk, p: 0, a: 0 }); world.syncRack(r); hands.give(hk === 'carne' ? 'meat' : 'fish'); audio.pickup(); if (r.wet && tSec - wetToldT > 6) { wetToldT = tSec; msg(RACK_WET); } }
+      else if (id === 'use' && !rot) msg(!r.slots.length ? 'Colgá carne o pescado crudos para secarlos.' : r.wet ? RACK_WET : 'Todavía le falta. Con sol o con un fuego cerca se seca antes.');
       return;
     }
     if (r.type === 'cache') { if (id === 'use') openPanel('pack', { store: r }); return; }
@@ -763,7 +765,7 @@ function openPanel(name, arg) {
   $('book').hidden = !name; document.body.classList.toggle('reading', !!name);   // con la libreta abierta los avisos van encima de la hoja
   game.panel = name; game.bodyOpen = !!name; game.notesOpen = name === 'notes';
   // Abrir un canasto usa la hoja de la Mochila: mientras tanto no hay recetas ni comida, solo pasar cosas de un lado al otro.
-  game.storeRig = name === 'pack' && arg && arg.store ? arg.store : null; $('pack-macros').hidden = !!game.storeRig;
+  game.storeRig = name === 'pack' && arg && arg.store ? arg.store : null; $('pack-macros').hidden = $('inv').hidden = !!game.storeRig;   // tampoco las etiquetas de lo que llevás: la lista de abajo dice lo mismo y en el celular ocupaban media hoja
   if (name === 'body') drawBody();
   if (name === 'notes') {
     noteTab = (arg && arg.tab) || 'notas';
@@ -771,7 +773,7 @@ function openPanel(name, arg) {
     noteGlitch = stats.sanity < 35 && !(arg && arg.page !== undefined) && Math.random() < 0.6;
     drawNotes();
   }
-  if (name === 'pack') { drawPack(); $('q-book').classList.remove('new'); if (game.storeRig) $('pack').scrollTop = 0; }   // el canasto se abre desde arriba, no donde quedó la lista de recetas
+  if (name === 'pack') { drawPack(); if (game.storeRig) $('pack').scrollTop = 0; else $('q-book').classList.remove('new'); }   // el canasto se abre desde arriba, no donde quedó la lista de recetas; y no apaga el aro de receta nueva, que ahí no se ven
   if (name === 'know') { drawKnow(); $('tab-know').classList.remove('alert'); }
   if (name === 'diary') drawDiary();
   if (name) lastTab = name === 'notes' && noteTab === 'mapa' ? 'map' : name;
@@ -1106,14 +1108,20 @@ function drawStore(r) {
   box.textContent = '';
   const head = (t) => { const h = document.createElement('h3'); h.textContent = t; box.appendChild(h); };
   const moved = (k) => { audio.grab(SOUND_OF[k] || 'food'); buzz(10); drawStore(r); };
+  let zone = 'c';   // c: renglones del canasto; m: los de la mochila
   const two = (k, n, note, one, all) => {
-    const d = document.createElement('div'), mv = document.createElement('button');
-    d.className = one ? 'rec two' : 'rec two off';
+    const d = document.createElement('div'), mv = document.createElement('button'), id = zone + k;
+    d.className = one ? 'rec two' : 'rec two off'; d.dataset.k = id;
     mv.className = 'mv'; mv.disabled = !one; mv.innerHTML = `<b>${ITEMS[k].name}</b><span>${note || 'tenés ' + n}</span>`;
     d.appendChild(mv);
     if (one) {
-      // Al pasar algo la lista se corre un renglón: un segundo toque seguido en el mismo lugar caería sobre otra cosa. Por un instante solo vale repetir la misma.
-      const tap = (fn) => () => { const now = performance.now(); if (k !== storeK && now - storeT < 400) return; storeK = k; storeT = now; fn(); };
+      // Al pasar algo aparece o se va un renglón más arriba y la lista se corre: el renglón tocado se deja donde estaba (corriendo la hoja), para que tocar otra vez pase otra de lo mismo.
+      // Si el renglón se fue (era la última), lo que quedó bajo el dedo es otra cosa: por un instante solo vale repetir la misma.
+      const tap = (fn) => () => {
+        const now = performance.now(); if (k !== storeK && now - storeT < 400) return; storeK = k; storeT = now;
+        const y = d.getBoundingClientRect().top; fn();
+        const e = box.querySelector('[data-k="' + id + '"]'); if (e) $('pack').scrollTop += e.getBoundingClientRect().top - y;
+      };
       const ab = document.createElement('button'); ab.className = 'all'; ab.textContent = 'todo';
       mv.onclick = tap(one); ab.onclick = tap(all); d.appendChild(ab);
     }
@@ -1126,13 +1134,19 @@ function drawStore(r) {
   const put = (k, want) => { const n = Math.min(want, inv[k], room(k)); if (n < 1) return; inv[k] -= n; st[k] = (st[k] || 0) + n; moved(k); };
   head('Canasto — ' + weightOf(st).toFixed(1) + ' / ' + STORE_MAX + ' kg');
   let any = false;
-  for (const k in inv) if (st[k] > 0) { any = true; two(k, st[k], '', () => take(k, 1), () => take(k, st[k])); }   // en el orden de la mochila, no en el que se fue guardando
+  const free = surv.maxW() + 0.001 - surv.weight();
+  for (const k in inv) {   // en el orden de la mochila, no en el que se fue guardando
+    if (!(st[k] > 0)) continue;
+    any = true;
+    if (ITEMS[k].w > free) two(k, st[k], 'tenés ' + st[k] + ' · no entra en la mochila');   // ni una: apagado y con el motivo (el aviso de peso quedaría tapado por la libreta)
+    else two(k, st[k], '', () => take(k, 1), () => take(k, st[k]));
+  }
   if (!any) { const pp = document.createElement('p'); pp.textContent = 'El canasto está vacío.'; box.appendChild(pp); }
-  head('En la mochila — ' + surv.weight().toFixed(1) + ' / ' + surv.maxW() + ' kg');
+  head('En la mochila — ' + surv.weight().toFixed(1) + ' / ' + surv.maxW() + ' kg'); zone = 'm';
   for (const k in inv) {
     if (inv[k] < 1) continue;
     if (SPOIL[k]) two(k, inv[k], 'fresco: se echaría a perder');
-    else if (room(k) < 1) two(k, inv[k]);   // lleno: el renglón queda apagado
+    else if (room(k) < 1) two(k, inv[k], 'tenés ' + inv[k] + ' · no entra en el canasto');   // lleno: el renglón queda apagado
     else two(k, inv[k], '', () => put(k, 1), () => put(k, inv[k]));
   }
 }
@@ -1203,7 +1217,7 @@ function saveGame() {
     v: 1, seed: WORLD.seed, diff: game.diffName, time: game.time, dayN: game.dayN, alive: game.alive, pos: [player.pos.x, player.pos.z, player.yaw], battery: game.battery, brand: game.brand, notes: game.notes.length,
     beat: game.beat ? 1 : 0, surv: surv.save(), weather: [weather.kind, weather.left, weather.cloud, weather.rain, weather.wind],
     fires: world.fires.map((f) => [f.x, f.z, f.fuel, f.coal, Math.round(f.burnt)]), shelters: world.shelters.map((sh) => [sh.x, sh.z, sh.yaw, sh.bed ? 1 : 0, sh.wall ? 1 : 0]),
-    rigs: world.rigs.map((r) => [r.type, r.x, r.z, r.n, Math.round(r.t), r.type === 'rack' ? r.slots.map((s) => [s.k, +s.p.toFixed(2), Math.round(s.a)]) : r.type === 'cache' ? r.store : 0]), ghost: game.ghostMarks, hints: game.hints, hintLog: game.hintLog, docs: game.docs, radio: game.radio ? 1 : 0, diary: game.diary, fogDay: game.fogDay ? 1 : 0, firstFire: game.firstFire ? 1 : 0,
+    rigs: world.rigs.map((r) => [r.type, r.x, r.z, r.type === 'rack' ? +r.rotted : r.n, Math.round(r.t), r.type === 'rack' ? r.slots.map((s) => [s.k, +s.p.toFixed(2), Math.round(s.a)]) : r.type === 'cache' ? r.store : 0]), ghost: game.ghostMarks, hints: game.hints, hintLog: game.hintLog, docs: game.docs, radio: game.radio ? 1 : 0, diary: game.diary, fogDay: game.fogDay ? 1 : 0, firstFire: game.firstFire ? 1 : 0,
     cairns: world.cairns.map((c) => [c.position.x, c.position.z, c.userData.mine ? 1 : 0]), ni: world.items.length, gone, empty, logs, seen: Array.from(seen).join(''),
   };
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch { /* sin almacenamiento: se juega sin guardar */ }

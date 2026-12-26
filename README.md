@@ -165,9 +165,9 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
   piezas de carne o pescado crudos y quedan hechas charqui, que no se echa a
   perder. Al sol la carne tarda unas ocho horas de juego y el pescado seis; con
   un fuego prendido al lado, menos de la mitad. De noche casi no avanza, la
-  lluvia sin un techo cerca lo deshace, y lo que queda demasiado tiempo colgado
-  sin secarse se pudre. De lejos se ve cuántas piezas hay y, cuando están
-  todas secas, se ven oscuras.
+  lluvia sin un techo cerca lo deshace (el botón del secadero avisa que se está
+  mojando), y lo que queda demasiado tiempo colgado sin secarse se pudre. De
+  lejos se ve cuántas piezas hay y, cuando están todas secas, se ven oscuras.
 - Canasto (4 palos, 4 hojas y 2 de cordel, en tierra seca): guarda hasta 20 kg
   que no pesan en la mochila. Al abrirlo (E), la pestaña Mochila pasa a ser la
   hoja de guardar: tocar un renglón pasa una cosa y "todo" pasa las que entren.

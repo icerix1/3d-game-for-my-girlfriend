@@ -949,7 +949,7 @@ export function createWorld(scene, tex, Q) {
     if (!hang && type !== 'cache') g.traverse((o) => { if (o.isMesh) o.castShadow = shadows; });   // secadero y canasto: cosas chicas, sin sombra
     scene.add(g);
     const r = { type, x, z, n, t, group: g };
-    if (type === 'rack') { r.slots = data || []; r.hang = hang; r.rotted = false; syncRack(r); }   // slots: { k: 'carne' | 'pescado', p: 0..1 de seco, a: segundos colgado }
+    if (type === 'rack') { r.slots = data || []; r.hang = hang; r.rotted = n > 0; r.wet = false; syncRack(r); }   // slots: { k: 'carne' | 'pescado', p: 0..1 de seco, a: segundos colgado }; rotted se guarda en n, que el secadero no usa
     else if (type === 'cache') r.store = data || {};   // { clave: cantidad }
     rigs.push(r);
     return r;
@@ -1118,11 +1118,14 @@ export function createWorld(scene, tex, Q) {
           if (r.type === 'snare') { if (r.n < 1 && Math.hypot(r.x - p.x, r.z - p.z) > 18 && (r.t += slowT) > 150) { r.t = 0; r.n = 1; } }   // cae algo solo si no estás cerca
           else if (r.type === 'trap') { if (r.n < 2 && (r.t += slowT) > 110) { r.t = 0; r.n++; } }   // un pez cada unas 4 horas de juego
           else if (r.type === 'collector') { if (wx.rain > 0.15 && r.n < 3 && (r.t += slowT * wx.rain) > 22) { r.t = 0; r.n++; } }
-          else if (r.type === 'rack' && r.slots.length) {
+          else if (r.type === 'rack') {
             // Seca rápido con un fuego al lado, a su ritmo con sol, casi nada de noche; la lluvia sin techo lo deshace.
+            // wet queda a la vista (el botón y el mensaje del secadero lo dicen): si no, lo secado se pierde sin que se sepa por qué.
+            const wetting = r.wet = wx.rain > 0.15 && !nearShelter(r.x, r.z, 3.6);
+            if (!r.slots.length) continue;
             let lit = false;
             for (const f of fires) if (f.fuel > 0 && Math.hypot(f.x - r.x, f.z - r.z) < 3.5) lit = true;
-            const wetting = wx.rain > 0.15 && !nearShelter(r.x, r.z, 3.6), rate = wetting ? -0.5 : lit ? 2.5 : world.day > 0.5 ? 1 : 0.15;
+            const rate = wetting ? -0.5 : lit ? 2.5 : world.day > 0.5 ? 1 : 0.15;
             for (let i = r.slots.length - 1; i >= 0; i--) {
               const s = r.slots[i];
               s.p = Math.min(1, Math.max(0, s.p + rate * slowT / DRY[s.k]));
