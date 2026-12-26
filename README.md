@@ -174,7 +174,7 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
   que no pesan en la mochila. Al abrirlo (E), la pestaña Mochila pasa a ser la
   hoja de guardar: tocar un renglón pasa una cosa y "todo" pasa las que entren.
   Lo fresco no se guarda: se echaría a perder igual.
-- Fogón de piedras (6 piedras, junto a tu fuego): la leña rinde un cuarto más,
+- Fogón de piedras (6 piedras, junto a tu fuego): gasta un cuarto menos de leña,
   entra más leña y, cuando se apaga, guarda brasas unos minutos: se avivan
   con E, sin yesca y sin fallar. La lluvia sin techo las apaga antes.
 - Reparo del fuego (3 palos, 4 hojas y 1 de cordel, junto a tu fuego): un
@@ -193,7 +193,7 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
 - La laguna tiene seis peces y el arroyo cuatro; vuelve uno cada tantas horas.
   Con pocos, pescar cuesta más; sin ninguno, no sale nada (y la trampa de
   peces espera). La caza también se agota: con la zona vacía, los lazos no
-  atrapan y los animales tardan en volver.
+  atrapan, los animales que andaban cerca se espantan y tardan en volver.
 - Mientras dormís el bosque sigue: rebrote, peces, trampas, colector y
   secadero avanzan las horas que dormiste.
 - Dormir ya no repone siempre lo mismo. Suman el techo, la cama, el catre, la

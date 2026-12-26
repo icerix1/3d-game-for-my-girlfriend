@@ -153,7 +153,7 @@ export class Survival {
     if (w.type === 'leech') { this.wounds.splice(i, 1); this.stats.sanity = clamp(this.stats.sanity - 2); return 'Te arrancaste la sanguijuela.'; }
     if (w.type === 'rash') {
       const h = this.itchKey();
-      if (!h) return 'Pican, pero se van solas. Una hierba machacada las calma antes.';
+      if (!h) return this.dirt > 60 ? 'Pican, y sucio no se van. Lavate en el agua o frotales una hierba machacada.' : 'Pican, pero se van solas. Una hierba machacada las calma antes.';
       this.inv[h]--; this.wounds.splice(i, 1);
       return 'Frotaste la planta machacada sobre las picaduras. Ya no pican.';
     }
@@ -212,7 +212,7 @@ export class Survival {
     let cut = false, inf = false, leech = false, rash = false;
     for (const w of this.wounds) { if (w.type === 'leech') leech = true; else if (w.type === 'rash') rash = true; else if (w.type === 'cut' && !w.bandaged) cut = true; if (w.infected) inf = true; }
     // rank < 20: saca salud (el número ordena por cuánto); el resto queda en el orden de la tabla
-    const put = (id, on, rank, effect) => { if (on) { const a = AILMENTS[id]; out.push({ id, name: a[0], effect: effect || a[1], cure: this.cureOf(id), rank: rank < 20 ? rank : 20 + out.length }); } };
+    const put = (id, on, rank, effect, cure) => { if (on) { const a = AILMENTS[id]; out.push({ id, name: a[0], effect: effect || a[1], cure: cure || this.cureOf(id), rank: rank < 20 ? rank : 20 + out.length }); } };
     put('sangrado', cut, 8);
     put('infeccion', inf, 7);
     put('intox', this.poison > 0, 2);
@@ -226,7 +226,7 @@ export class Survival {
     put('sinreservas', s.fat < 25, s.fat <= 0 ? 6 : 20, s.fat <= 0 && EMPTY);
     put('frio', s.warmth < 35, s.warmth < 25 ? 1 : 20, s.warmth < 25 && 'Te estás congelando: perdés salud rápido.');
     put('agotado', s.energy < 20, s.energy <= 0 ? 3 : 20, s.energy <= 0 && 'No das más: perdés salud.');
-    put('picaduras', rash, 20);
+    put('picaduras', rash, 20, null, this.dirt > 60 && 'Sucio no se van: lavate en el agua. O frotales una hierba machacada.');   // con mugre el reloj de la roncha está frenado
     put('sucio', this.dirt > 50, 20);
     put('insomnio', this.insomnia >= 2, 20);
     out.sort((a, b) => a.rank - b.rank);

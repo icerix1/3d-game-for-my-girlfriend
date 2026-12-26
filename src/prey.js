@@ -35,7 +35,7 @@ export function createPrey(scene, shadows) {
   }
   const api = {
     list, near: null,
-    // s: { pos, moving, sprint, slow, day, rain, stock }. stock: caza menor que queda; en cero no vuelve ninguno (los que ya andan, siguen)
+    // s: { pos, moving, sprint, slow, day, rain, stock }. stock: caza menor que queda; en cero no vuelve ninguno y los que andan se van
     update(dt, s) {
       let near = null;
       for (const a of list) {
@@ -49,8 +49,9 @@ export function createPrey(scene, shadows) {
         }
         if (a.state === 'idle') {
           // Te oyen de lejos si corrés, de cerca si caminás, y casi encima si vas despacio o estás quieto.
+          // Sin caza que quede se espantan todos: si no, con una sola pieza de cupo se podían cazar los ocho que andaban.
           const alert = s.sprint ? 12 : s.moving ? (s.slow ? 3.4 : 7.5) : 3;
-          if (d < alert) { a.state = 'flee'; a.t = rnd(4, 6); a.dir = Math.atan2(dz, dx) + rnd(-0.5, 0.5); }
+          if (d < alert || s.stock < 1) { a.state = 'flee'; a.t = rnd(4, 6); a.dir = Math.atan2(dz, dx) + rnd(-0.5, 0.5); }
           else if ((a.moveT -= dt) <= 0) { a.moveT = rnd(1.5, 5); a.dir += rnd(-1.2, 1.2); a.hopLeft = 0.5; }
           if (a.hopLeft > 0) { a.hopLeft -= dt; a.x += Math.cos(a.dir) * 1.2 * dt; a.z += Math.sin(a.dir) * 1.2 * dt; a.hop += dt * 14; }
           if (d > 70) { a.state = 'gone'; a.t = rnd(5, 20); a.mesh.visible = false; continue; }
@@ -64,7 +65,7 @@ export function createPrey(scene, shadows) {
         a.mesh.position.set(a.x, heightAt(a.x, a.z) + Math.abs(Math.sin(a.hop)) * (a.state === 'flee' ? 0.16 : 0.05) + fly, a.z);
         a.mesh.rotation.y = -a.dir;
       }
-      api.near = near;
+      api.near = s.stock < 1 ? null : near;   // el que recién salió disparado no cuenta como presa a tiro
     },
     // Lanzazo: más fácil cuanto más cerca (bonus: lo que suma la punta de piedra). Devuelve el tipo de animal si acertaste.
     hunt(bonus = 0) {

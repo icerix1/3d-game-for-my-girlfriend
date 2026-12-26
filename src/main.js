@@ -1246,8 +1246,8 @@ function saveGame() {
   if (!game.running) return;
   const gone = [], empty = [], logs = [], back = [], sk = world.stock;
   world.items.forEach((it, i) => {
-    if (!it.alive) { gone.push(i); if (it.back > 0) back.push([i, Math.round(it.back)]); } else if (it.full === false) empty.push([i, Math.round(it.regrow)]);
-    if (it.left !== undefined && it.left < 3) logs.push([i, it.left]);
+    if (!it.alive) { gone.push(i); if (it.back > 0) back.push([i, Math.ceil(it.back)]); } else if (it.full === false) empty.push([i, Math.round(it.regrow)]);   // ceil: un 0 guardado sería "no vuelve nunca"
+    if (it.left !== undefined && it.left < 3) logs.push([i, it.left, Math.ceil(it.back || 0)]);   // con lo que le falta para soltar otra leña: si no, cada vez que cargás empieza de cero
   });
   const data = {
     v: 1, seed: WORLD.seed, diff: game.diffName, time: game.time, dayN: game.dayN, alive: game.alive, pos: [player.pos.x, player.pos.z, player.yaw], battery: game.battery, brand: game.brand, notes: game.notes.length,
@@ -1293,7 +1293,7 @@ function loadGame() {
     it.full = false; it.regrow = regrow;
     if (it.part) it.part.visible = false; else { it.mesh.scale.multiplyScalar(0.5); it.mesh.updateMatrix(); }
   }
-  for (const [i, left] of d.logs) if (world.items[i]) world.items[i].left = left;
+  for (const [i, left, back = 0] of d.logs) { const it = world.items[i]; if (it) { it.left = left; it.back = back; } }
   for (let i = 0; i < 400; i++) seen[i] = d.seen[i] === '1' ? 1 : 0;
   return true;
 }
