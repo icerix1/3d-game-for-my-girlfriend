@@ -208,6 +208,8 @@ const { player, stats } = game;
 const inv = surv.inv;
 const fwd = new THREE.Vector3(), fwd3 = new THREE.Vector3(), tmpV = new THREE.Vector3();
 let seenT = 0, saveT = 15, fellT = -9;
+// Torcedura con probabilidad p. Dice si hubo una nueva, para que el mensaje la nombre solo entonces (con el tobillo ya torcido no se suma otra).
+const twist = (p) => { if (Math.random() >= p) return false; const n = surv.wounds.length; surv.hurt('sprain', true); return surv.wounds.length > n; };
 let stepDist = 0, bob = 0, target = null, tSec = 0, lastYaw = player.yaw, lastPitch = 0, pitchRate = 0, roll = 0;
 let breathT = 2, waterT = 0, water = null, leechWarn = 0, biteWarn = -99;
 
@@ -376,7 +378,8 @@ function renderActions() {
     more = acts.splice(max - 1);
     acts.push(['more', 'Más (' + more.length + ')', 'Tab']);
   }
-  const sig = acts.map((a) => a[0] + a[1]).join('|') + (more ? '+' + more.map((a) => a[0]).join(',') : '');
+  // Lo escondido entra con su texto: "Encender antorcha" pasa a "Apagar antorcha" con el mismo id, y la hoja seguía ofreciendo lo viejo.
+  const sig = acts.map((a) => a[0] + a[1]).join('|') + (more ? '+' + more.map((a) => a[0] + a[1]).join('|') : '');
   if (sig === actionSig) return;
   actionSig = sig; game.more = more; hideSheet();
   const box = $('actions');
@@ -1253,8 +1256,7 @@ function update(dt) {
       if (sprint && slope < -0.55 && tSec - fellT > 5) {
         fellT = tSec;
         surv.hurt('cut', true); stats.health = clamp(stats.health - 9); stats.stamina = clamp(stats.stamina - 45);
-        if (Math.random() < 0.45) { surv.hurt('sprain', true); msg('Corriste cuesta abajo y rodaste por la pendiente. Te torciste el tobillo.'); }
-        else msg('Corriste cuesta abajo y rodaste por la pendiente.');
+        msg('Corriste cuesta abajo y rodaste por la pendiente.' + (twist(0.45) ? ' Te torciste el tobillo.' : ''));
       }
     }
     player.pos.x += dx * speed * terrain * mag * dt;
@@ -1346,8 +1348,7 @@ function update(dt) {
   if (sprint && depth > 0.05 && !inPond() && Math.random() < dt * 0.22) { surv.wet = 1; stats.stamina = clamp(stats.stamina - 30); msg('Resbalaste en las piedras del arroyo. Quedaste empapado.'); }
   if (sprint && dark && Math.random() < dt * 0.05) {
     surv.hurt('cut', true); stats.stamina = clamp(stats.stamina - 35);
-    if (Math.random() < 0.25) surv.hurt('sprain', true);
-    msg('Tropezaste con una raíz. Te cortaste la pierna.');
+    msg('Tropezaste con una raíz. Te cortaste la pierna.' + (twist(0.25) ? ' Te torciste el tobillo.' : ''));
   }
   if (wading && Math.random() < dt * 0.035 && surv.wounds.filter((w) => w.type === 'leech').length < 3) {
     surv.hurt('leech', true);
@@ -1433,7 +1434,7 @@ function nextNeed() {
   let cut = false, inf = false;
   for (const w of surv.wounds) { if (w.infected) inf = true; else if (w.type === 'cut' && !w.bandaged) cut = true; }
   if (cut) return 'Sangrás. Vendate: libreta, Cuerpo.';
-  if (inf) return inv.hierba > 0 ? 'Herida infectada. Ponele la hierba: libreta, Cuerpo.' : 'Herida infectada. Buscá hierba de flores blancas.';
+  if (inf) return surv.herbKey() ? 'Herida infectada. Ponele la hierba: libreta, Cuerpo.' : 'Herida infectada. Buscá hierba de flores blancas.';   // también vale la planta de heridas que ya conocés
   if (surv.sprained) return 'Tobillo torcido. Entablillalo: libreta, Cuerpo.';
   if (stats.warmth < 35) return 'Tenés frío. Arrimate a un fuego o metete bajo techo.';
   if (stats.thirst < 35) return surv.can === 'limpia' || surv.canteen > 0 ? 'Sed. Tenés agua limpia: tomá.' : surv.can ? 'Sed. Llená la lata y hervila.' : 'Sed. Buscá agua.';

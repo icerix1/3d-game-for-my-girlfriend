@@ -256,6 +256,7 @@ export class Survival {
   // Carbón molido: corta una intoxicación, esté empezando o ya declarada. Devuelve si hizo algo.
   takeCharcoal() {
     if (this.poison <= 0 && !(this.poisonIn > 0)) return false;
+    if (this.poisonIn > 0) this.suspect = -1;   // lo que venía de la planta no llegó a caer mal: si no, la próxima intoxicación (de lo que sea) la anotaba con "Era eso"
     this.poison = Math.max(0, this.poison - 50); this.poisonIn = 0;
     return true;
   }

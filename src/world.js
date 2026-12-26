@@ -715,9 +715,10 @@ export function createWorld(scene, tex, Q) {
     }
     let shelf = 0;
     for (const t of placements) {
-      if (t.kind !== 'dead' || shelf >= 12 || rng2() >= 0.5) continue;
+      // Solo troncos dentro del mapa: hay árboles más allá de donde se puede caminar y esos hongos quedaban fuera de alcance.
+      if (t.kind !== 'dead' || shelf >= 12 || Math.hypot(t.x, t.z) > WORLD.radius - 7 || rng2() >= 0.5) continue;
       const a = rand2(0, 6.28), r = forest.variants[t.v].radius * t.sx + 0.25, p = { x: t.x + Math.cos(a) * r, z: t.z + Math.sin(a) * r };
-      if (!dry(p.x, p.z)) continue;
+      if (!dry(t.x, t.z)) continue;   // por el tronco y no por p: el radio cambia unos centímetros con la calidad, y la cuenta tiene que dar igual en todas
       grow(3, p, -a); shelf++;
     }
     for (let i = 0; i < 10; i++) {
