@@ -1,4 +1,5 @@
 // Estado del cuerpo: necesidades, aliento, mochila con peso, heridas y enfermedades.
+import { SPECIES, ROLE_OF } from './flora.js';
 
 const clamp = (v, a = 0, b = 100) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -10,7 +11,11 @@ export const ITEMS = {
   nuez: { name: 'Nueces', w: 0.05 }, raiz: { name: 'Raíces', w: 0.2 }, raizC: { name: 'Raíces asadas', w: 0.2 }, huevo: { name: 'Huevos', w: 0.1 }, huevoC: { name: 'Huevos asados', w: 0.1 },
   carne: { name: 'Carne cruda', w: 0.5 }, carneC: { name: 'Carne asada', w: 0.5 }, ahumado: { name: 'Ahumado', w: 0.3 },
   pescado: { name: 'Pescado crudo', w: 0.4 }, pescadoC: { name: 'Pescado asado', w: 0.4 }, hongo: { name: 'Hongos', w: 0.05 }, hongoC: { name: 'Hongos asados', w: 0.05 },
+  carbon: { name: 'Carbón', w: 0.1 },
 };
+for (const sp of SPECIES) ITEMS[sp.id] = { name: sp.name, w: 0.05 };
+// Qué especie hace qué en este bosque (cambia con la semilla).
+const CURA = ROLE_OF.indexOf('cura'), FIEBRE = ROLE_OF.indexOf('fiebre'), PANZA = ROLE_OF.indexOf('panza');
 export const PARTS = ['Brazo izq.', 'Brazo der.', 'Pierna izq.', 'Pierna der.'];
 const SPOIL = { carne: 1500, pescado: 1500, carneC: 2600, pescadoC: 2600, huevo: 3200 };
 // Qué da cada comida: [proteínas, carbohidratos, grasas, agua]. Las bayas se comen en la planta: no pasan por la mochila.
@@ -26,13 +31,15 @@ export const AILMENTS = {
   intox: ['Intoxicación', 'Algo que comiste. Perdés salud mientras dura.', 'Dormir. El cuerpo lo saca solo.'],
   sanguijuela: ['Sanguijuelas', 'Te sacan sangre de a poco.', 'Tocalas para arrancarlas.'],
   fiebre: ['Fiebre', 'Tomás más agua y la cabeza no ayuda.', 'Dormir seco y abrigado.'],
-  parasitos: ['Parásitos', 'Gastás lo que comés mucho más rápido.', 'Dormir bien. Hervir el agua y cocinar la carne los evita.'],
+  parasitos: ['Parásitos', 'Gastás lo que comés más rápido y te da sed.', 'Dormir bien. Hervir el agua y cocinar la carne los evita.'],
+  torcedura: ['Torcedura', 'Caminás despacio y no podés correr.', 'Entablillar: un palo y una hoja. Después, tiempo.'],
   deshidratado: ['Deshidratado', 'Recuperás el aliento más despacio.', 'Agua hervida, de lluvia o del aljibe.'],
   sinfuerzas: ['Sin fuerzas', 'Te falta el aliento y te cansás antes.', 'Carbohidratos: bayas, raíces u hongos.'],
   debil: ['Débil', 'La salud no vuelve sola y las heridas tardan en cerrar.', 'Proteínas: carne, pescado o huevos.'],
   sinreservas: ['Sin reservas', 'Sentís más el frío.', 'Grasas: nueces, huevos o carne.'],
   frio: ['Con frío', 'Si seguís bajando, perdés salud.', 'Fuego, techo, poncho o manta.'],
   agotado: ['Agotado', 'Todo cuesta más y la cabeza se resiente.', 'Dormir junto al fuego o bajo techo.'],
+  picaduras: ['Picaduras', 'Pican. Cuesta dormir y te ponen nervioso.', 'Se van solas en un rato. Una hierba machacada las calma antes.'],
 };
 const EMPTY = 'No te queda nada: perdés salud.';
 
@@ -42,7 +49,8 @@ export class Survival {
     this.stats = { health: 100, thirst: 60, energy: 80, warmth: 60, sanity: 85, stamina: 100, prot: 70, carb: 65, fat: 75 };
     // El hambre ya no es una barra: queda como promedio de las tres, solo para el código y las partidas de antes.
     Object.defineProperty(this.stats, 'hunger', { enumerable: false, configurable: true, get() { return (this.prot + this.carb + this.fat) / 3; }, set(v) { this.prot = this.carb = this.fat = clamp(v); } });
-    this.inv = { palo: 0, lena: 0, yesca: 0, hoja: 0, hierba: 0, pila: 0, piedra: 0, antorcha: 0, pescado: 0, pescadoC: 0, hongo: 0, hongoC: 0, nuez: 0, raiz: 0, raizC: 0, huevo: 0, huevoC: 0, carne: 0, carneC: 0, ahumado: 0 };
+    this.inv = { palo: 0, lena: 0, yesca: 0, hoja: 0, hierba: 0, pila: 0, piedra: 0, antorcha: 0, pescado: 0, pescadoC: 0, hongo: 0, hongoC: 0, nuez: 0, raiz: 0, raizC: 0, huevo: 0, huevoC: 0, carne: 0, carneC: 0, ahumado: 0,
+      flor: 0, bayab: 0, helecho: 0, repisa: 0, espiga: 0, berro: 0, carbon: 0 };
     this.tools = { filo: false, lanza: false, poncho: false, manta: false, bolsa: false, hacha: false, brujula: false, cantimplora: false };
     this.canteen = 0;           // tragos de agua buena en la cantimplora (hasta 3)
     this.fresh = {};            // cuánto le queda a cada comida fresca antes de echarse a perder
@@ -50,7 +58,7 @@ export class Survival {
     this.chill = 0;             // resfrío por dormir a la intemperie: da fiebre hasta que descansás bien
     this.toxicMush = 0;         // cuántos de los hongos que llevás son de los malos (no se nota a simple vista)
     this.can = null;            // null | 'vacia' | 'sucia' | 'limpia'
-    this.wounds = [];           // { part, type: 'cut'|'leech', t, bandaged, infected, x, y }
+    this.wounds = [];           // { part, type: 'cut'|'leech'|'rash'|'sprain', t, bandaged, infected, x, y }
     this.poison = 0; this.parasites = 0;
     this.wet = 0; this.winded = false; this.rainFill = 0;
     this.cause = 'el agotamiento';
@@ -58,6 +66,11 @@ export class Survival {
     this.known = {};            // lo que ya aprendiste: comidas probadas y males que tuviste ('a:<id>')
     this.healing = 0;           // cortes vendados que están cerrando: gastan proteínas
     this.condSig = -1; this.condDirty = true;   // máscara de males: cuando cambia hay que rehacer la lista
+    this.pep = 0;               // segundos hasta que la planta que despabila vuelva a hacer efecto
+    this.suspect = -1;          // especie que comiste y puede ser la venenosa: se sabe cuando cae mal
+    this.onLearn = null;        // (sp) => … lo pone main: anota para qué sirve la especie
+    // Tobillo torcido: sin entablillar / con o sin tablilla. Campos y no getters: main los lee en cada cuadro.
+    this.sprained = false; this.limping = false;
   }
 
   weight() { let w = this.can ? 0.4 : 0; for (const k in this.inv) w += this.inv[k] * ITEMS[k].w; return w; }
@@ -75,10 +88,24 @@ export class Survival {
 
   // ---------- heridas ----------
   hurt(type, leg) {
-    if (this.wounds.length >= 6) return;
+    if (this.wounds.length >= 8) return;
+    // Las picaduras y la torcedura no se acumulan sin límite: hasta tres ronchas y un solo tobillo.
+    if (type === 'rash' && this.wounds.filter((w) => w.type === 'rash').length >= 3) return;
+    if (type === 'sprain') { if (this.wounds.some((w) => w.type === 'sprain')) return; leg = true; this.sprained = this.limping = true; }
     const part = (leg ? 2 : 0) + (Math.random() < 0.5 ? 0 : 1);
     this.wounds.push({ part, type, t: 0, bandaged: false, infected: false, herb: false, x: 0.3 + Math.random() * 0.4, y: 0.2 + Math.random() * 0.6 });
+    if (type === 'sprain') { const w = this.wounds[this.wounds.length - 1]; w.x = 0.5; w.y = 0.84; }   // en el tobillo
     this.dirty = true;
+  }
+  // Con qué se cura un corte o una infección: la hierba primero; si no hay, la planta de heridas que ya conocés.
+  herbKey() {
+    if (this.inv.hierba > 0) return 'hierba';
+    return this.known['p' + CURA] === 2 && this.inv[SPECIES[CURA].id] > 0 ? SPECIES[CURA].id : null;
+  }
+  // Para las picaduras, al revés: son frecuentes y se van solas, no tienen que gastar la hierba de las infecciones.
+  itchKey() {
+    if (this.known['p' + CURA] === 2 && this.inv[SPECIES[CURA].id] > 0) return SPECIES[CURA].id;
+    return this.inv.hierba > 0 ? 'hierba' : null;
   }
   // Aplica el mejor tratamiento disponible a la herida i. Devuelve un texto de lo que pasó.
   treat(i) {
@@ -86,13 +113,26 @@ export class Survival {
     if (!w) return '';
     this.dirty = true;
     if (w.type === 'leech') { this.wounds.splice(i, 1); this.stats.sanity = clamp(this.stats.sanity - 2); return 'Te arrancaste la sanguijuela.'; }
+    if (w.type === 'rash') {
+      const h = this.itchKey();
+      if (!h) return 'Pican, pero se van solas. Una hierba machacada las calma antes.';
+      this.inv[h]--; this.wounds.splice(i, 1);
+      return 'Frotaste la planta machacada sobre las picaduras. Ya no pican.';
+    }
+    if (w.type === 'sprain') {
+      if (w.bandaged) return 'Ya está entablillado. Dale tiempo.';
+      if (this.inv.palo < 1 || this.inv.hoja < 1) return 'Está hinchado. Para entablillarlo necesitás un palo y una hoja.';
+      this.inv.palo--; this.inv.hoja--; w.bandaged = true; w.t = 0; this.sprained = false;
+      return 'Entablillaste el tobillo con un palo y una hoja.';
+    }
+    const herb = this.herbKey();
     if (w.infected) {
-      if (this.inv.hierba < 1) return 'Está infectada. Necesitás una hierba medicinal (flores blancas).';
-      this.inv.hierba--; w.infected = false; w.bandaged = true; w.herb = true; w.t = 0;
+      if (!herb) return 'Está infectada. Necesitás una hierba medicinal (flores blancas).';
+      this.inv[herb]--; w.infected = false; w.bandaged = true; w.herb = true; w.t = 0;
       return 'Pusiste la hierba machacada sobre la infección.';
     }
     if (w.bandaged) return 'Ya está vendada. Tiene que cerrar sola.';
-    if (this.inv.hierba > 0 && this.inv.hoja < 1) { this.inv.hierba--; w.herb = true; }
+    if (herb && this.inv.hoja < 1) { this.inv[herb]--; w.herb = true; }
     else if (this.inv.hoja > 0) this.inv.hoja--;
     else return 'Necesitás una hoja grande para vendarla.';
     w.bandaged = true; w.t = 0;
@@ -104,6 +144,8 @@ export class Survival {
     if (this.wounds.some((w) => w.type === 'cut' && !w.bandaged)) s.push('Sangrando');
     if (this.wounds.some((w) => w.infected)) s.push('Infección');
     if (this.wounds.some((w) => w.type === 'leech')) s.push('Sanguijuelas');
+    if (this.limping) s.push('Torcedura');
+    if (this.wounds.some((w) => w.type === 'rash')) s.push('Picaduras');
     if (this.fever) s.push('Fiebre');
     if (this.poison > 0) s.push('Envenenado');
     if (this.parasites > 0) s.push('Parásitos');
@@ -114,27 +156,36 @@ export class Survival {
     if (this.overloaded) s.push('Sobrecargado');
     return s;
   }
-  get fever() { return this.parasites > 0 || this.chill > 0 || this.wounds.some((w) => w.infected); }
+  get fever() { return this.chill > 0 || this.wounds.some((w) => w.infected); }   // los parásitos ya no dan fiebre: son otro mal, largo
+  // Cómo se trata un mal: cambia cuando ya conocés la planta o el remedio que lo corta.
+  cureOf(id) {
+    if (id === 'fiebre' && this.known['p' + FIEBRE] === 2) return `${SPECIES[FIEBRE].name}. O dormir seco y abrigado.`;
+    if (id === 'parasitos' && this.known['p' + PANZA] === 2) return `${SPECIES[PANZA].name}. O dormir bien.`;
+    if (id === 'intox' && this.known['c:carbon']) return 'Carbón molido de una fogata apagada. O dormir.';
+    return AILMENTS[id][2];
+  }
   // Lo que anda mal ahora: [{ id, name, effect, cure }]. Primero lo que te está sacando salud, de lo más rápido a lo más lento.
   // Sin `all` devuelve hasta 8 (la hoja del cuerpo). Arma una lista nueva: no llamarla en cada cuadro.
   conditions(all) {
     const s = this.stats, out = [];
-    let cut = false, inf = false, leech = false;
-    for (const w of this.wounds) { if (w.type === 'leech') leech = true; else if (!w.bandaged) cut = true; if (w.infected) inf = true; }
+    let cut = false, inf = false, leech = false, rash = false;
+    for (const w of this.wounds) { if (w.type === 'leech') leech = true; else if (w.type === 'rash') rash = true; else if (w.type === 'cut' && !w.bandaged) cut = true; if (w.infected) inf = true; }
     // rank < 20: saca salud (el número ordena por cuánto); el resto queda en el orden de la tabla
-    const put = (id, on, rank, effect) => { if (on) { const a = AILMENTS[id]; out.push({ id, name: a[0], effect: effect || a[1], cure: a[2], rank: rank < 20 ? rank : 20 + out.length }); } };
+    const put = (id, on, rank, effect) => { if (on) { const a = AILMENTS[id]; out.push({ id, name: a[0], effect: effect || a[1], cure: this.cureOf(id), rank: rank < 20 ? rank : 20 + out.length }); } };
     put('sangrado', cut, 8);
     put('infeccion', inf, 7);
     put('intox', this.poison > 0, 2);
     put('sanguijuela', leech, 10);
     put('fiebre', this.fever, this.chill > 0 ? 9 : 20);
     put('parasitos', this.parasites > 0, 20);
+    put('torcedura', this.limping, 20);
     put('deshidratado', s.thirst < 25, s.thirst <= 0 ? 0 : 20, s.thirst <= 0 && 'Te estás muriendo de sed: perdés salud muy rápido.');
     put('sinfuerzas', s.carb < 25, s.carb <= 0 ? 4 : 20, s.carb <= 0 && EMPTY);
     put('debil', s.prot < 25, s.prot <= 0 ? 5 : 20, s.prot <= 0 && EMPTY);
     put('sinreservas', s.fat < 25, s.fat <= 0 ? 6 : 20, s.fat <= 0 && EMPTY);
     put('frio', s.warmth < 35, s.warmth < 25 ? 1 : 20, s.warmth < 25 && 'Te estás congelando: perdés salud rápido.');
     put('agotado', s.energy < 20, s.energy <= 0 ? 3 : 20, s.energy <= 0 && 'No das más: perdés salud.');
+    put('picaduras', rash, 20);
     out.sort((a, b) => a.rank - b.rank);
     return all || out.length <= 8 ? out : out.slice(0, 8);
   }
@@ -143,7 +194,7 @@ export class Survival {
   // Guardado: todo lo que hace falta para retomar la partida.
   save() {
     return { stats: { ...this.stats }, inv: { ...this.inv }, tools: { ...this.tools }, can: this.can, wounds: this.wounds, poison: this.poison, parasites: this.parasites,
-      poisonIn: this.poisonIn || 0, parasiteIn: this.parasiteIn || 0, wet: this.wet, toxicMush: this.toxicMush, chill: this.chill, fresh: this.fresh, ember: this.ember, canteen: this.canteen, known: this.known };
+      poisonIn: this.poisonIn || 0, parasiteIn: this.parasiteIn || 0, wet: this.wet, toxicMush: this.toxicMush, chill: this.chill, fresh: this.fresh, ember: this.ember, canteen: this.canteen, known: this.known, pep: this.pep, suspect: this.suspect };
   }
   load(d) {
     // Partidas de antes: tenían una sola barra de hambre; las tres arrancan de ese valor.
@@ -153,13 +204,15 @@ export class Survival {
     if (!d.known) for (const k in NUTRI) if (this.inv[k] > 0) this.known[k] = 1;   // lo que ya llevabas, ya lo conocés
     this.can = d.can; this.wounds = d.wounds || []; this.poison = d.poison; this.parasites = d.parasites;
     this.poisonIn = d.poisonIn; this.parasiteIn = d.parasiteIn; this.wet = d.wet; this.toxicMush = d.toxicMush || 0; this.chill = d.chill || 0; this.fresh = d.fresh || {}; this.ember = d.ember || 0; this.canteen = d.canteen || 0; this.dirty = true;
+    this.pep = d.pep || 0; this.suspect = d.suspect ?? -1;
+    this.limping = this.wounds.some((w) => w.type === 'sprain'); this.sprained = this.wounds.some((w) => w.type === 'sprain' && !w.bandaged);
   }
   // Dormir baja la fiebre y limpia el estómago.
   // good = dormiste seco y abrigado; solo así se va el resfrío.
   rest(hours, good = true) {
     const sick = this.parasites > 0 || this.poison > 0 || this.chill > 0;
     if (good) this.chill = Math.max(0, this.chill - hours * 40);
-    this.parasites = Math.max(0, this.parasites - hours * 25); this.poison = Math.max(0, this.poison - hours * 30);
+    this.parasites = Math.max(0, this.parasites - hours * (good ? 8 : 4)); this.poison = Math.max(0, this.poison - hours * 30);
     return sick && this.parasites <= 0 && this.poison <= 0 && this.chill <= 0;
   }
   // Comer un hongo de la mochila: puede tocarte uno de los malos.
@@ -182,6 +235,30 @@ export class Survival {
     s.thirst = clamp(s.thirst + amount);
     if (!clean && Math.random() < 0.35) this.parasiteIn = 25;
   }
+  // Comer una planta entera: recién ahí se sabe qué hace. Devuelve lo que sentís.
+  // Las dos amargas que curan solo se aprenden si las tomás enfermo: sano no notás nada, y la duda vuelve cada vez.
+  usePlant(sp) {
+    const role = ROLE_OF[sp], s = this.stats, learn = () => { if (this.onLearn) this.onLearn(sp); };
+    if (role === 'comida') { this.eat([2, 14, 0, 4]); learn(); return 'Se deja comer y llena un poco. Anotado.'; }
+    if (role === 'cura') { learn(); return 'No alimenta y te duerme la lengua. Machacada sirve sobre una herida. Anotado.'; }
+    if (role === 'vigor') {
+      learn();
+      if (this.pep > 0) { s.thirst = clamp(s.thirst - 4); return 'Ya estás acelerado. No te hace nada más.'; }
+      s.energy = clamp(s.energy + 14); s.stamina = 100; s.thirst = clamp(s.thirst - 6); this.pep = 400;
+      return 'Se te abren los ojos. Anotado: despabila, pero da sed.';
+    }
+    if (role === 'veneno') { this.poisonIn = 12; this.suspect = sp; return 'Amarga.'; }   // se anota cuando cae mal
+    if (role === 'fiebre' && this.chill > 0) { this.chill = Math.max(0, this.chill - 90); learn(); return 'Amarga, pero al rato sentís la frente más fresca. Anotado: baja la fiebre.'; }
+    if (role === 'panza' && (this.parasites > 0 || this.parasiteIn > 0)) { this.parasites = Math.max(0, this.parasites - 80); this.parasiteIn = 0; learn(); return 'Amarga. Te asienta la panza. Anotado: saca los parásitos.'; }
+    this.known['e' + sp] = 1;
+    return role === 'fiebre' && this.wounds.some((w) => w.infected) ? 'Amarga. La frente sigue caliente: la fiebre viene de la herida.' : 'Amarga. No notás nada. Mal no te hizo.';
+  }
+  // Carbón molido: corta una intoxicación, esté empezando o ya declarada. Devuelve si hizo algo.
+  takeCharcoal() {
+    if (this.poison <= 0 && !(this.poisonIn > 0)) return false;
+    this.poison = Math.max(0, this.poison - 50); this.poisonIn = 0;
+    return true;
+  }
 
   // c: { day, cloud, rain, byFire, wading, sheltered, moving, sprint, lightOn }
   update(dt, c) {
@@ -192,11 +269,11 @@ export class Survival {
     const need = c.need || 1;   // dificultad
     const load = this.weight() / this.maxW();
     // Cada cosa se gasta por algo distinto: los carbohidratos con el esfuerzo, las proteínas cerrando heridas y con fiebre, las grasas con el frío.
-    const par = this.parasites > 0 ? 2 : 1, fever = this.fever;   // la fiebre se mira una vez por cuadro: el getter recorre las heridas
+    const par = this.parasites > 0 ? 1.6 : 1, fever = this.fever;   // la fiebre se mira una vez por cuadro: el getter recorre las heridas
     s.carb = clamp(s.carb - (0.075 + (c.sprint ? 0.06 : 0) + (c.moving && load > 0.75 ? 0.02 : 0)) * need * par * dt);
     s.prot = clamp(s.prot - (0.05 + Math.min(0.045, 0.015 * this.healing) + (fever ? 0.03 : 0)) * need * par * dt);
     s.fat = clamp(s.fat - (0.035 + 0.03 * clamp((45 - s.warmth) / 20, 0, 1)) * need * par * dt);
-    s.thirst = clamp(s.thirst - (0.2 * need + (fever ? 0.1 : 0)) * dt);
+    s.thirst = clamp(s.thirst - (0.2 * need + (fever ? 0.1 : 0) + (this.parasites > 0 ? 0.05 : 0)) * dt);
     s.energy = clamp(s.energy - (c.moving ? (c.sprint ? 0.3 : 0.13) * (1 + (1 - c.day) * 0.45) : 0.08) * (1 + load * 0.5) * (s.carb < 25 ? 1.25 : 1) * dt);
 
     // Aliento: se gasta corriendo y vuelve al parar.
@@ -229,10 +306,19 @@ export class Survival {
     if (fever) ds -= 0.14;
 
     // Heridas
-    let healing = 0, sig = 0;
+    let healing = 0, sig = 0, sprained = false, limping = false;
     for (let i = this.wounds.length - 1; i >= 0; i--) {
       const w = this.wounds[i];
       w.t += dt * (w.bandaged && s.prot < 25 ? 0.5 : 1) * (c.wading && !w.bandaged && w.type === 'cut' ? 3 : 1);
+      // Picaduras: solo pican (nunca sacan salud ni se infectan) y se van solas.
+      if (w.type === 'rash') { sig |= 262144; ds -= 0.02; if (w.t > 320) { this.wounds.splice(i, 1); this.dirty = true; this.msg('Las picaduras ya no pican.'); } continue; }
+      // Torcedura: cierra con tiempo, antes si está entablillada; caminando el tiempo corre a la mitad.
+      if (w.type === 'sprain') {
+        sig |= 524288;
+        if (c.moving) w.t -= dt * 0.5;
+        if (w.t > (w.bandaged ? 260 : 520)) { this.wounds.splice(i, 1); this.dirty = true; this.msg('El tobillo ya aguanta.'); } else { limping = true; if (!w.bandaged) sprained = true; }
+        continue;
+      }
       if (w.type === 'leech') { sig |= 4; lose(0.03, 'la pérdida de sangre'); ds -= 0.06; continue; }
       if (w.infected) { sig |= 2; lose(0.11, 'una infección'); }
       if (!w.bandaged) {
@@ -243,12 +329,13 @@ export class Survival {
         if (w.t > (w.herb ? 60 : 120)) { this.wounds.splice(i, 1); this.dirty = true; this.msg('Una herida ya cerró.'); } else healing++;
       }
     }
-    this.healing = healing;
+    this.healing = healing; this.sprained = sprained; this.limping = limping;
 
     // Enfermedades
     if (this.poisonIn > 0 && (this.poisonIn -= dt) <= 0) {
       this.poison = 80; s.carb = clamp(s.carb - 20); s.prot = clamp(s.prot - 8); s.fat = clamp(s.fat - 8); s.thirst = clamp(s.thirst - 15);
       this.msg('Se te da vuelta el estómago. Eso que comiste no era bueno.');
+      if (this.suspect >= 0) { if (this.onLearn) this.onLearn(this.suspect); this.suspect = -1; this.msg('Era eso. Anotado: no se come.'); }
     }
     if (this.parasiteIn > 0 && (this.parasiteIn -= dt) <= 0) { this.parasites = 110; this.msg('Te retuerce la panza. El agua sin hervir te cayó mal.'); }
     // Lo fresco se echa a perder: carne y pescado crudos en un día, asados en casi dos. Lo ahumado no.
@@ -260,7 +347,8 @@ export class Survival {
     if (this.ember > 0 && (this.ember -= dt) <= 0) { this.ember = 0; if (this.can === 'brasas') { this.can = 'vacia'; this.msg('Las brasas de la lata se apagaron.'); } }
     if (this.chill > 0) { this.chill -= dt * 0.25; lose(0.05, 'la fiebre'); }
     if (this.poison > 0) { this.poison -= dt; lose(0.22, 'una intoxicación'); ds -= 0.1; }
-    if (this.parasites > 0) this.parasites -= dt;
+    if (this.parasites > 0) this.parasites -= dt * 0.12;   // duran casi un día: unos 15 minutos reales
+    if (this.pep > 0) this.pep -= dt;
 
     s.sanity = clamp(s.sanity + ds * dt);
 
@@ -300,6 +388,8 @@ export function renderBody(surv, el, onTreat) {
       const x = 12 + w.x * 36, y = 16 + w.y * 110;
       let shape;
       if (w.type === 'leech') shape = `<ellipse cx="${x}" cy="${y}" rx="4" ry="9" fill="#1a1512" transform="rotate(${w.x * 90} ${x} ${y})"/>`;
+      else if (w.type === 'rash') shape = [[0, 0], [-6, -4], [6, -3], [-4, 6], [5, 5]].map(([dx, dy]) => `<circle cx="${x + dx}" cy="${y + dy}" r="2.2" fill="#a8402c"/>`).join('');
+      else if (w.type === 'sprain') shape = `<ellipse cx="${x}" cy="${y}" rx="11" ry="7" fill="#6b4a6e" opacity=".6"/>` + (w.bandaged ? `<path d="M${x - 15} ${y - 12} V${y + 12} M${x + 15} ${y - 12} V${y + 12}" stroke="#6e5040" stroke-width="2.5"/><rect x="${x - 13}" y="${y - 7}" width="26" height="14" rx="3" fill="#4f7a3c" stroke="#2c4a22"/>` : '');
       else if (w.bandaged) shape = `<rect x="${x - 13}" y="${y - 7}" width="26" height="14" rx="3" fill="${w.herb ? '#7c9a5a' : '#4f7a3c'}" stroke="#2c4a22"/>`;
       else shape = `${w.infected ? `<circle cx="${x}" cy="${y}" r="12" fill="#a8a23c" opacity=".75"/>` : ''}<path d="M${x - 9} ${y - 4} L${x + 9} ${y + 4}" stroke="#8c1c18" stroke-width="3.5" stroke-linecap="round"/>`;
       return `<g class="wound" data-i="${i}"><circle cx="${x}" cy="${y}" r="17" fill="transparent"/>${shape}</g>`;

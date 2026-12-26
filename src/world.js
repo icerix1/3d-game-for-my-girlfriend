@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { WORLD, STREAM, PATHS, mulberry32, vnoise, smooth, lerp, heightAt, waterDepth, lineDist, pathDist, density, forestZone, ROAD } from './terrain.js';
+import { WORLD, STREAM, PATHS, mulberry32, vnoise, smooth, lerp, heightAt, waterDepth, lineDist, pathDist, density, forestZone, ROAD, GULLIES } from './terrain.js';
 import { createForest, variantTable, Builder, Scatter, grassGeometry, carpetGeometry, rosetteGeometry, bushGeometry, leafMaterial, U } from './vegetation.js';
 import { ATLAS } from './textures.js';
+import { SPECIES } from './flora.js';
 import { createSky, createWaterMaterial } from './fx.js';
 
 export { WORLD, heightAt, waterDepth, lerp };
@@ -653,6 +654,92 @@ export function createWorld(scene, tex, Q) {
     }
   }
 
+  // Cuántos objetos había al terminar cada tanda. Las tandas nuevas solo agregan al final y con azar propio,
+  // así las listas de una partida guardada con menos tandas siguen valiendo (ver loadGame).
+  const counts = [items.length];
+
+  // ---------- Plantas que no conocés: seis especies, cada una en su rincón ----------
+  {
+    const rng2 = mulberry32(7777 + WORLD.seed + 1), rand2 = (a, b) => a + rng2() * (b - a);
+    const spot2 = (range, ok) => {
+      for (let n = 0; n < 60; n++) {
+        const x = rand2(-range, range), z = rand2(-range, range);
+        if (ok(x, z) && Math.hypot(x, z) > 3 && Math.hypot(x, z) < WORLD.radius - 6) return { x, z };
+      }
+      return null;
+    };
+    const lam = (color) => new THREE.MeshLambertMaterial({ color });
+    const ball = (b, r, x, y, z, flat = 1) => b.add(new THREE.SphereGeometry(r, 6, 5), new THREE.Matrix4().makeScale(1, flat, 1).setPosition(x, y, z));
+    // Por especie: [hoja (o null), material de la hoja, lo que se junta, su color]. Una sola geometría de cada cosa.
+    const parts = SPECIES.map(() => new Builder());
+    for (let j = 0; j < 5; j++) {   // cada flor con su tallito, para que no quede flotando sobre la roseta
+      const a = rand2(0, 6.28), d = rand2(0, 0.12), y = rand2(0.28, 0.4);
+      ball(parts[0], 0.035, Math.cos(a) * d, y, Math.sin(a) * d, 0.5);
+      parts[0].add(new THREE.CylinderGeometry(0.004, 0.004, y, 4).translate(Math.cos(a) * d, y / 2, Math.sin(a) * d));
+    }
+    for (let j = 0; j < 9; j++) { const a = rand2(0, 6.28), e = rand2(0.1, 1.2); ball(parts[1], 0.03, Math.cos(a) * Math.cos(e) * 0.38, 0.16 + Math.sin(e) * 0.36, Math.sin(a) * Math.cos(e) * 0.38); }   // por fuera de las hojas, que se vean
+    for (let j = 0; j < 3; j++) ball(parts[2], 0.03, Math.cos(j * 2.1) * 0.03, 0.12 + j * 0.09, Math.sin(j * 2.1) * 0.03);
+    // repisas: medios discos apilados, con el lado plano contra el tronco (hacia -x). Van por encima del pasto: más abajo no se veían.
+    for (let j = 0; j < 3; j++) parts[3].add(new THREE.CylinderGeometry(0.13, 0.15, 0.035, 8, 1, false, 0, Math.PI), new THREE.Matrix4().makeTranslation(-0.28, 0.75 + j * 0.125, (j - 1) * 0.06));
+    parts[4].add(new THREE.CylinderGeometry(0.008, 0.008, 0.6, 5).translate(0, 0.3, 0));
+    for (let j = 0; j < 7; j++) parts[4].add(new THREE.ConeGeometry(0.02, 0.05, 5), new THREE.Matrix4().makeTranslation(Math.cos(j * 2.4) * 0.016, 0.36 + j * 0.04, Math.sin(j * 2.4) * 0.016));
+    for (let j = 0; j < 4; j++) ball(parts[5], 0.018, Math.cos(j * 1.7) * 0.07, 0.06, Math.sin(j * 1.7) * 0.07);
+    const kit = [
+      [rosetteGeometry(ATLAS.grass, 6, 0.3, 0.14, 0.3, 0.2), plantMat, 0xd8b21c],
+      [bushGeometry(rng2).scale(0.55, 0.55, 0.55), bushMat, 0xe6e2d2],
+      [rosetteGeometry(ATLAS.fern, 6, 0.62, 0.3, 0.22, 0.5), leafMaterial(tex, 0xc0704a), 0x8a3a22],
+      [null, null, 0xc8802e],
+      [rosetteGeometry(ATLAS.grass, 5, 0.22, 0.1, 0.3, 0.2), plantMat, 0x7b4bb0],
+      [rosetteGeometry(ATLAS.leaves, 8, 0.24, 0.2, 0.05, 0.08), leafMaterial(tex, 0xa8d070), 0xf0f0e0],
+    ].map(([geo, mat, color], sp) => ({ geo, mat, part: parts[sp].build(), pmat: lam(color) }));
+    const grow = (sp, p, yaw = rand2(0, 6.28)) => {
+      const k = kit[sp], g = new THREE.Group(), part = new THREE.Mesh(k.part, k.pmat);
+      if (k.geo) g.add(new THREE.Mesh(k.geo, k.mat));
+      g.add(part); g.rotation.y = yaw;
+      addItem('flora', g, p.x, p.z, { sp, part, full: true, regrow: 0, lift: 0 });
+    };
+    // Al costado de una línea (barranco o arroyo): un punto de la línea y un paso hacia un lado.
+    const beside = (line, k, d) => {
+      const P = line.pts, a = P[Math.max(0, k - 1)], b = P[Math.min(P.length - 1, k + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      return { x: P[k].x - ((b.z - a.z) / l) * d, z: P[k].z + ((b.x - a.x) / l) * d };
+    };
+    const WHERE = [
+      (x, z) => dry(x, z) && density(x, z) < 0.3,
+      (x, z) => dry(x, z) && forestZone(x, z) < 0.42 && density(x, z) > 0.45,
+      (x, z) => dry(x, z) && forestZone(x, z) > 0.6 && density(x, z) > 0.5,
+    ];
+    // Las tres primeras tienen una planta cerca del punto de inicio, si el lugar se presta.
+    for (let sp = 0; sp < 3; sp++) for (let i = 0, n = [16, 14, 14][sp]; i < n; i++) {
+      const p = (i === 0 && spot2(45, WHERE[sp])) || spot2(far, WHERE[sp]);
+      if (p) grow(sp, p);
+    }
+    let shelf = 0;
+    for (const t of placements) {
+      if (t.kind !== 'dead' || shelf >= 12 || rng2() >= 0.5) continue;
+      const a = rand2(0, 6.28), r = forest.variants[t.v].radius * t.sx + 0.25, p = { x: t.x + Math.cos(a) * r, z: t.z + Math.sin(a) * r };
+      if (!dry(p.x, p.z)) continue;
+      grow(3, p, -a); shelf++;
+    }
+    for (let i = 0; i < 10; i++) {
+      let p = null;
+      for (let n = 0; n < 60 && !p && GULLIES.length; n++) {
+        const gl = GULLIES[Math.floor(rng2() * GULLIES.length)], q = beside(gl, Math.floor(rng2() * gl.pts.length), rand2(6, 10) * (rng2() < 0.5 ? -1 : 1));
+        if (dry(q.x, q.z) && Math.hypot(q.x, q.z) < WORLD.radius - 6) p = q;
+      }
+      if (!p) p = spot2(far, (x, z) => dry(x, z) && pathDist(x, z, 12) >= 12);
+      if (p) grow(4, p);
+    }
+    for (let i = 0; i < 12; i++) {
+      let p = null;
+      for (let n = 0; n < 60 && !p; n++) {
+        const q = beside(STREAM, Math.floor(rng2() * STREAM.pts.length), rand2(3, 4.6) * (rng2() < 0.5 ? -1 : 1));
+        if (waterDepth(q.x, q.z) < -0.1 && pondDist(q.x, q.z) > WORLD.pond.r + 2) p = q;
+      }
+      if (p) grow(5, p);
+    }
+    counts.push(items.length);
+  }
+
   // La ruta: una cinta de asfalto gastado con postes al costado.
   {
     // Se arma con muchos tramos cortos y varias franjas a lo ancho para que copie el relieve
@@ -740,7 +827,7 @@ export function createWorld(scene, tex, Q) {
     g.add(ember);
     g.position.set(x, heightAt(x, z), z);
     scene.add(g);
-    const fire = { x, z, y: g.position.y, group: g, ember, fuel: 0, fake: false, roofed: false };
+    const fire = { x, z, y: g.position.y, group: g, ember, fuel: 0, fake: false, roofed: false, coal: 0, burnt: 0 };   // coal: carbón listo para sacar; burnt: lo quemado desde el último pedazo
     fires.push(fire);
     return fire;
   }
@@ -847,7 +934,14 @@ export function createWorld(scene, tex, Q) {
     items, fires, shelters, cairns, camps, day: 1, fireLight, buildFire, buildShelter, addCairn, env,
     sheltered: (p) => nearShelter(p.x, p.z, 1.7),
     shelterAt: (p) => shelters.find((s) => Math.hypot(s.x - p.x, s.z - p.z) < 1.7) || roofs.find((s) => Math.hypot(s.x - p.x, s.z - p.z) < 2.3) || null,
-    upgradeShelter, rigs, buildRig, places, isClearing: (x, z) => density(x, z) < 0.4,
+    upgradeShelter, rigs, buildRig, places, counts, isClearing: (x, z) => density(x, z) < 0.4,
+    // Quema leña de una fogata. Cada 200 quemados dejan un pedazo de carbón (hasta 3), que se saca cuando se apaga.
+    burnFire(f, amount) {
+      const use = Math.min(f.fuel, amount);
+      f.fuel -= use; f.burnt += use;
+      while (f.burnt >= 200) { f.burnt -= 200; if (f.coal < 3) f.coal++; }
+      return use;
+    },
     // Distancia al asfalto (hasta 30 m).
     roadDist(p) { const h = lineDist(ROAD, p.x, p.z, 30); return h ? h.d : 30; },
     // Objetos en las celdas alrededor de un punto (para no recorrer los 600 del mapa).
@@ -977,7 +1071,7 @@ export function createWorld(scene, tex, Q) {
       let lightFire = null, ld = Infinity;
       for (const f of fires) {
         f.roofed = nearShelter(f.x, f.z, 3.6);
-        if (f.fuel > 0) f.fuel = Math.max(0, f.fuel - dt * (wx.burn || 1) * (1 + (f.roofed ? 0 : wx.rain * 3)));
+        if (f.fuel > 0) world.burnFire(f, dt * (wx.burn || 1) * (1 + (f.roofed ? 0 : wx.rain * 3)));
         const d = Math.hypot(f.x - p.x, f.z - p.z);
         if (f.fake && d < 4.5) f.fake = false;
         const shown = f.fuel > 0 && !f.fake;

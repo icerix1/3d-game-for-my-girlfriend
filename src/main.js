@@ -12,6 +12,7 @@ import { Survival, renderBody, bodySummary, ITEMS, NUTRI, MACROS, AILMENTS } fro
 import { createHands } from './hands.js';
 import { createFauna } from './fauna.js';
 import { createPrey } from './prey.js';
+import { SPECIES, ROLE_OF, TASTE, ROLE_TEXT, ROLE_SHORT } from './flora.js';
 
 const HOUR = 25;            // unidad con la que se cuenta el tiempo sobrevivido (25 por hora de juego)
 // El día (6 a 18) dura 15 minutos reales y la noche 10: las horas de día pasan más lento.
@@ -116,7 +117,8 @@ function pop(text, cls = '') {
   setTimeout(() => el.remove(), 1500);
 }
 function flash(kind) { const el = $('flash'); el.className = ''; void el.offsetWidth; el.className = kind; }
-const SOUND_OF = { palo: 'wood', lena: 'wood', antorcha: 'wood', yesca: 'leaf', hoja: 'leaf', hierba: 'leaf', piedra: 'stone', pila: 'metal' };
+const SOUND_OF = { palo: 'wood', lena: 'wood', antorcha: 'wood', yesca: 'leaf', hoja: 'leaf', hierba: 'leaf', piedra: 'stone', pila: 'metal', carbon: 'stone' };
+for (const sp of SPECIES) SOUND_OF[sp.id] = 'leaf';
 // Encontrar algo que cambia cómo jugás: se anuncia aparte, con su tono.
 function reward(name, text) { pop(name, 'big'); audio.sting(); buzz([30, 60, 30]); if (text) msg(text); }
 
@@ -133,7 +135,15 @@ const audio = new GameAudio(Q.hrtf);
 audio.setVolume(opts.vol);
 const surv = new Survival(msg);
 surv.onAdd = (k, n) => { if (!game.running) return; pop(`+${n} ${ITEMS[k].name}`); audio.grab(SOUND_OF[k] || 'food'); buzz(12); kick(0.012); };
-{ const h0 = surv.hurt.bind(surv); surv.hurt = (...a) => { h0(...a); if (game.running) { shakeT = 0.35; buzz(70); flash('pain'); } }; }
+// Una picadura no es un golpe: apenas un toque de vibración, sin sacudida ni destello.
+{ const h0 = surv.hurt.bind(surv); surv.hurt = (type, leg) => { h0(type, leg); if (!game.running) return; if (type === 'rash') { buzz(20); return; } shakeT = 0.35; buzz(70); flash('pain'); }; }
+// Aprender qué hace una planta. Con cinco sabidas, la sexta se deduce sola.
+surv.onLearn = (sp) => {
+  surv.known['p' + sp] = 2;
+  const left = [0, 1, 2, 3, 4, 5].filter((i) => surv.known['p' + i] !== 2);
+  if (left.length === 1) surv.known['p' + left[0]] = 2;
+  pop('Aprendiste: ' + SPECIES[sp].name, 'big'); audio.sting(); $('tab-know').classList.add('alert');
+};
 const weather = new Weather(params.get('clima'));
 weather.onThunder = (far) => audio.thunder(far);
 const fauna = createFauna(scene, audio);
@@ -146,10 +156,14 @@ const game = {
   lightOn: false, battery: 100, flicker: 0, brand: 0, diffName: 'normal', diff: DIFFS.normal,
   running: false, paused: false, sleeping: false, bodyOpen: false, busy: null,
   beat: false, best: 0,   // la marca (días) de esta dificultad, y si ya la pasaste en esta partida
+  floraRoles: ROLE_OF,    // qué hace cada especie en este bosque (para pruebas)
+  byWater: false,         // a pocos metros del agua: se revisa dos veces por segundo
+  more: null,             // acciones que no entraron en pantalla y esperan detrás de "Más"
 };
 // Parámetros de prueba para el cuerpo: valen en una partida nueva y también sobre una guardada.
 function statParams() {
   for (const [q, k] of [['cordura', 'sanity'], ['prot', 'prot'], ['carb', 'carb'], ['grasa', 'fat']]) if (params.has(q)) game.stats[k] = +params.get(q);
+  if (params.get('flora') === '2') for (let sp = 0; sp < 6; sp++) surv.known['p' + sp] = 2;   // las seis plantas ya sabidas
 }
 statParams();
 if (params.has('hora')) game.time = +params.get('hora');
@@ -195,17 +209,22 @@ const inv = surv.inv;
 const fwd = new THREE.Vector3(), fwd3 = new THREE.Vector3(), tmpV = new THREE.Vector3();
 let seenT = 0, saveT = 15, fellT = -9;
 let stepDist = 0, bob = 0, target = null, tSec = 0, lastYaw = player.yaw, lastPitch = 0, pitchRate = 0, roll = 0;
-let breathT = 2, waterT = 0, water = null, leechWarn = 0;
+let breathT = 2, waterT = 0, water = null, leechWarn = 0, biteWarn = -99;
 
 // ---------- Entrada ----------
 const keys = new Set();
 const input = { x: 0, y: 0 };
 let locked = false, everLocked = false, dragging = false;
-const KEYMAP = { KeyU: 'smoke', KeyZ: 'ember', KeyY: 'signal', KeyP: 'pause', KeyC: 'watch', KeyI: 'book', KeyJ: 'diary', KeyM: 'map', KeyK: 'k', KeyX: 'brand', KeyN: 'notes', KeyE: 'use', KeyG: 'alt', KeyH: 'boil', KeyQ: 'fire', KeyT: 'shelter', KeyR: 'sleep', KeyF: 'light', KeyB: 'body', KeyV: 'sip', KeyL: 'canteen', KeyO: 'pour' };
+const KEYMAP = { KeyU: 'smoke', KeyZ: 'ember', KeyY: 'signal', KeyP: 'pause', KeyC: 'watch', KeyI: 'book', KeyJ: 'diary', KeyM: 'map', KeyK: 'k', KeyX: 'brand', KeyN: 'notes', KeyE: 'use', KeyG: 'alt', KeyH: 'boil', KeyQ: 'fire', KeyT: 'shelter', KeyR: 'sleep', KeyF: 'light', KeyB: 'body', KeyV: 'sip', KeyL: 'canteen', KeyO: 'pour', Tab: 'more' };
+const sheetEl = $('sheet');
 
 addEventListener('keydown', (e) => {
+  // Tab abre "Más" solo jugando: en pausa y en la libreta tiene que seguir moviendo el foco.
+  if (e.code === 'Tab' && game.running && !game.paused && !game.panel) e.preventDefault();
   keys.add(e.code);
   if (!game.running || game.paused || e.repeat) return;
+  // Con la hoja de "Más" abierta, el número de cada renglón lo elige (en la compu el mouse está tomado por la cámara).
+  if (!sheetEl.hidden && e.code.length === 6 && e.code.startsWith('Digit')) { const row = sheetEl.children[+e.code[5] - 1]; if (row) { row.click(); return; } }
   if (KEYMAP[e.code]) doAction(KEYMAP[e.code]);
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -231,6 +250,8 @@ function lockPointer() {
 const touchEl = $('touch'), stickEl = $('stick');
 let joyId = null, lookId = null, joy0 = null, lookLast = null;
 touchEl.addEventListener('pointerdown', (e) => {
+  // Con la hoja de "Más" abierta, un toque afuera solo la cierra: no mueve la palanca ni la cámara.
+  if (!sheetEl.hidden) { hideSheet(); return; }
   if (e.pointerType === 'mouse') {
     if (!locked && game.running) { lockPointer(); dragging = true; }
     return;
@@ -279,14 +300,24 @@ const USE_LABEL = {
   stick: 'Agarrar palo', bush: 'Comer bayas', mushroom: 'Juntar hongos', tinder: 'Juntar pasto seco (yesca)',
   leaf: 'Cortar hojas', herb: 'Juntar hierba', can: 'Agarrar lata', pack: 'Revisar mochila', log: 'Juntar leña', water: 'Beber',
 };
+// Plantas: el botón dice lo que sabés de ella. Corto, porque en el celular es un botón redondo.
+function useLabel(t) {
+  if (t.type !== 'flora') return USE_LABEL[t.type];
+  const sp = t.item.sp, k = surv.known['p' + sp], role = ROLE_OF[sp], name = SPECIES[sp].name;
+  if (!k) return 'Probar (no la conocés)';
+  if (k === 2 && role === 'veneno') return name + ': veneno';
+  return `Juntar ${name.toLowerCase()} (${k === 2 ? ROLE_SHORT[role] : TASTE[role]})`;
+}
 function availableActions() {
   const a = [];
   if (game.busy) return a;
   if (target) {
     if (target.type === 'fire') {
       const f = target.fire;
-      if (f.fuel <= 0) a.push(['use', surv.can === 'brasas' ? 'Encender con las brasas' : inv.yesca > 0 ? 'Encender (1 yesca)' : 'Encender (falta yesca)', 'E']);
-      else {
+      if (f.fuel <= 0) {
+        a.push(['use', surv.can === 'brasas' ? 'Encender con las brasas' : inv.yesca > 0 ? 'Encender (1 yesca)' : 'Encender (falta yesca)', 'E']);
+        if (f.coal > 0) a.push(['alt', 'Sacar carbón (' + f.coal + ')', 'G']);
+      } else {
         if (inv.palo > 0) a.push(['use', 'Echar un palo', 'E']);
         if (inv.lena > 0) a.push(['alt', 'Echar leña', 'G']);
         if (surv.can === 'sucia') a.push(['boil', 'Hervir el agua', 'H']);
@@ -306,7 +337,7 @@ function availableActions() {
         if (r.n > 0 && surv.can && surv.can !== 'limpia') a.push(['alt', 'Llenar la lata', 'G']);
       }
     } else {
-      a.push(['use', USE_LABEL[target.type], 'E']);
+      a.push(['use', useLabel(target), 'E']);
       if (target.type === 'water' && surv.can && surv.can !== 'limpia') a.push(['alt', 'Llenar la lata', 'G']);
       if (target.type === 'water' && surv.tools.lanza && inPond()) a.push(['k', 'Pescar', 'K']);
     }
@@ -320,12 +351,34 @@ function availableActions() {
   if (game.brand > 0) a.push(['brand', 'Apagar antorcha', 'X']);
   return a;
 }
+// En el celular entran cuatro botones y en la compu seis. Si hay más acciones, las de menos peso esperan detrás de "Más".
+const ACT_W = { use: 100, alt: 60, k: 55, boil: 50, sleep: 45, sip: 40, canteen: 40, smoke: 30, brand: 25, ember: 20, pour: 15, signal: 10 };
+// Lo que urge sube: agua con sed, dormir de noche o agotado, asar con hambre. Nunca queda a la vista tomar sin hervir y escondido hervir.
+function actWeight(id, boil) {
+  const thirsty = stats.thirst < 50, dirty = surv.can === 'sucia' && boil;
+  if (id === 'sip') return dirty ? 5 : ACT_W.sip + (thirsty && surv.can === 'limpia' ? 40 : 0);
+  let w = ACT_W[id] || 0;
+  if (thirsty && (id === 'canteen' || (id === 'boil' && dirty))) w += 40;
+  if (id === 'sleep' && (game.time >= 19 || game.time < 6 || stats.energy < 35)) w += 50;
+  if (id === 'k' && (stats.prot < 40 || stats.carb < 40 || stats.fat < 40)) w += 30;
+  return w;
+}
+function hideSheet() { sheetEl.hidden = true; sheetEl.textContent = ''; }   // oculta, siempre vacía
 let actionSig = '';
 function renderActions() {
-  const acts = availableActions();
-  const sig = acts.map((a) => a[0] + a[1]).join('|');
+  const acts = availableActions(), max = isTouch ? 4 : 6;
+  let more = null;
+  if (acts.length > max) {
+    const boil = acts.some((a) => a[0] === 'boil'), lead = acts[0][0] === 'use' ? acts.shift() : null;
+    for (const a of acts) a[3] = actWeight(a[0], boil);
+    acts.sort((a, b) => b[3] - a[3]);   // estable: a igual peso queda el orden de siempre
+    if (lead) acts.unshift(lead);
+    more = acts.splice(max - 1);
+    acts.push(['more', 'Más (' + more.length + ')', 'Tab']);
+  }
+  const sig = acts.map((a) => a[0] + a[1]).join('|') + (more ? '+' + more.map((a) => a[0]).join(',') : '');
   if (sig === actionSig) return;
-  actionSig = sig;
+  actionSig = sig; game.more = more; hideSheet();
   const box = $('actions');
   box.textContent = '';
   acts.forEach(([id, label, key], i) => {
@@ -344,6 +397,7 @@ for (const b of document.querySelectorAll('#quick button')) b.addEventListener('
 // Acción que lleva tiempo: hay que quedarse quieto hasta que termine.
 function startBusy(label, dur, done, holding = null) {
   game.busy = { label, t: 0, dur, done, x: player.pos.x, z: player.pos.z };
+  hideSheet();
   hands.work(dur, holding);
   $('progress').hidden = false; $('progress').firstChild.textContent = label;
 }
@@ -372,6 +426,21 @@ function lowerWatch() { game.peekUntil = 0; document.body.classList.remove('peek
 
 function doAction(id) {
   if (game.sleeping || !game.running) return;
+  // "Más": abre o cierra la hoja con las acciones que no entraron. Los renglones no son .rec: eso es de la libreta.
+  if (id === 'more') {
+    if (!game.more || game.panel || game.busy || !sheetEl.hidden) { hideSheet(); return; }
+    game.more.forEach(([mid, label], i) => {
+      const b = document.createElement('button'); b.className = 'more-row';
+      const t = document.createElement('b'); t.textContent = label;
+      const n = document.createElement('i'); n.textContent = i + 1;
+      b.append(t, n);
+      b.addEventListener('click', () => { hideSheet(); doAction(mid); });
+      sheetEl.appendChild(b);
+    });
+    sheetEl.hidden = false;
+    return;
+  }
+  if (!sheetEl.hidden) hideSheet();   // cualquier otra acción (por tecla) la cierra
   if (id === 'pause') {
     if (game.panel) openPanel(null);
     if (locked && document.exitPointerLock) document.exitPointerLock();   // soltar el mouse para poder usar el menú
@@ -489,6 +558,10 @@ function doAction(id) {
   }
   if (target.type === 'fire') {
     const f = target.fire;
+    if (id === 'alt' && f.fuel <= 0) {
+      if (f.coal > 0 && surv.add('carbon', f.coal)) { f.coal = 0; hands.take('stone'); hint('carbon', 'Carbón de la fogata. En la mochila vas a ver para qué sirve.', true); }
+      return;
+    }
     if (id === 'use' && f.fuel <= 0) return lightFire(f);
     if (id === 'use' && inv.palo > 0) { inv.palo--; f.fuel = Math.min(600, f.fuel + 36); f.fake = false; audio.pickup(); hands.give('stick'); }
     if (id === 'alt' && inv.lena > 0 && f.fuel > 0) { inv.lena--; f.fuel = Math.min(600, f.fuel + 125); f.fake = false; audio.pickup(); hands.give('log'); }
@@ -600,6 +673,16 @@ function doAction(id) {
     case 'mushroom':
       if (take('hongo', 'mushroom') && it.toxic) surv.toxicMush++;
       break;
+    case 'flora': {
+      // Primero se prueba una punta (el gusto da una pista y la planta queda); después se junta. Qué hace se sabe al comerla entera.
+      const sp = it.sp, role = ROLE_OF[sp], k = surv.known['p' + sp];
+      if (!k) { surv.known['p' + sp] = 1; hands.eat('herb', at); audio.eat(); msg('Mordés una punta: ' + TASTE[role] + '. Lo anotás.'); $('tab-know').classList.add('alert'); break; }
+      if (k === 2 && role === 'veneno') { msg('Ya sabés lo que hace. Mejor dejarla.'); break; }
+      if (!surv.add(SPECIES[sp].id)) break;
+      it.full = false; it.regrow = 3000;
+      hands.take(sp === 1 ? 'nut' : sp === 3 ? 'mushroom' : 'herb', at, () => { it.part.visible = false; audio.pickup(); });
+      break;
+    }
   }
 }
 
@@ -627,7 +710,7 @@ const SECTIONS = ['body', 'pack', 'know', 'notes', 'diary'];
 let lastTab = 'pack';
 let panelT = 0;
 function openPanel(name, arg) {
-  panelT = performance.now();
+  panelT = performance.now(); hideSheet();
   for (const id of SECTIONS) $(id).hidden = id !== name;
   $('book').hidden = !name; document.body.classList.toggle('reading', !!name);   // con la libreta abierta los avisos van encima de la hoja
   game.panel = name; game.bodyOpen = !!name; game.notesOpen = name === 'notes';
@@ -648,7 +731,7 @@ function openPanel(name, arg) {
 function markTabs() {
   const on = game.panel === 'notes' ? (noteTab === 'mapa' ? 'map' : 'notes') : game.panel;
   for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('on', b.dataset.t === on);
-  $('tab-body').classList.toggle('alert', surv.wounds.some((w) => !w.bandaged));
+  $('tab-body').classList.toggle('alert', surv.wounds.some((w) => !w.bandaged && w.type !== 'rash'));   // las picaduras no apuran
 }
 const openTab = (t) => (t === 'map' ? openPanel('notes', { tab: 'mapa' }) : openPanel(t));
 const togglePanel = (name) => openPanel(game.panel === name ? null : name);
@@ -763,15 +846,23 @@ function drawBody() {
 // Saber: lo que fuiste aprendiendo con el cuerpo. Qué da cada comida que probaste y los males que ya tuviste.
 function drawKnow() {
   const box = $('know-list'), foods = Object.keys(NUTRI).filter((k) => surv.known[k]), ails = Object.keys(AILMENTS).filter((k) => surv.known['a:' + k]);
+  const plants = [0, 1, 2, 3, 4, 5].filter((sp) => surv.known['p' + sp]);
   box.textContent = '';
-  if (!foods.length && !ails.length) { box.textContent = 'Todavía no anotaste nada. Lo que pruebes y lo que te pase queda acá.'; return; }
+  if (!foods.length && !ails.length && !plants.length && !surv.known['c:carbon']) { box.textContent = 'Todavía no anotaste nada. Lo que pruebes y lo que te pase queda acá.'; return; }
   const add = (tag, html) => { const el = document.createElement(tag); if (tag === 'p') el.className = 'know'; el.innerHTML = html; box.appendChild(el); };
   const nf = Object.keys(NUTRI).length;
   add('h3', `Comida (${foods.length} de ${nf})`);
   for (const k of foods) { const t = macroText(k); add('p', `${FOOD_NAME[k]}. ${t[0].toUpperCase() + t.slice(1)}.`); }
   if (foods.length < nf) add('p', `Te falta probar ${nf - foods.length}.`);
   add('h3', `Males (${ails.length} de ${Object.keys(AILMENTS).length})`);
-  for (const k of ails) add('p', `<b>${AILMENTS[k][0]}.</b> ${AILMENTS[k][1]} <i>${AILMENTS[k][2]}</i>`);
+  for (const k of ails) add('p', `<b>${AILMENTS[k][0]}.</b> ${AILMENTS[k][1]} <i>${surv.cureOf(k)}</i>`);
+  // Plantas: las que al menos probaste. Dónde crece, el gusto y, si ya la comiste, lo que hace.
+  if (plants.length) add('h3', `Plantas del bosque (${plants.filter((sp) => surv.known['p' + sp] === 2).length} de 6)`);
+  for (const sp of plants) {
+    const role = ROLE_OF[sp], t = ROLE_TEXT[role];
+    add('p', `${SPECIES[sp].name}. Crece ${SPECIES[sp].place}. Gusto ${TASTE[role]}. ${surv.known['p' + sp] === 2 ? t[0].toUpperCase() + t.slice(1) + '.' : surv.known['e' + sp] ? 'La comiste y no te hizo mal; todavía no sabés para qué sirve.' : 'Todavía no sabés qué hace.'}`);
+  }
+  if (surv.known['c:carbon']) { add('h3', 'Remedios'); add('p', 'Carbón molido. Corta la intoxicación.'); }
 }
 
 // ---------- Mapa: se va dibujando con lo que recorriste ----------
@@ -866,6 +957,11 @@ RECIPES.push(
   }],
 );
 RECIPES.push(['Poncho de hojas', '8 hojas', () => inv.hoja >= 8, () => { inv.hoja -= 8; surv.tools.poncho = true; msg('Con el poncho te mojás menos y pasás menos frío.'); }, () => surv.tools.poncho]);
+// Un pedazo de carbón de fogata deja clara el agua de la lata, sin fuego.
+RECIPES.push(['Filtrar el agua', '1 carbón y la lata con agua sin hervir', () => inv.carbon >= 1 && surv.can === 'sucia', () => {
+  openPanel(null);
+  startBusy('Filtrando…', 6, () => { if (inv.carbon < 1 || surv.can !== 'sucia') return; inv.carbon--; surv.can = 'limpia'; msg('El carbón la dejó clara. Se puede tomar.'); }, 'can');
+}, () => inv.carbon < 1]);
 RECIPES.push(['Trampa de lazo', '2 palos y 2 hojas, en tierra seca', () => inv.palo >= 2 && inv.hoja >= 2 && waterDepth(player.pos.x + fwd.x * 1.5, player.pos.z + fwd.z * 1.5) < -0.2, () => {
   inv.palo -= 2; inv.hoja -= 2; world.buildRig('snare', player.pos.x + fwd.x * 1.5, player.pos.z + fwd.z * 1.5);
   openPanel(null); msg('Dejaste el lazo. Alejate: mientras estés cerca no cae nada.');
@@ -921,6 +1017,23 @@ function drawPack() {
   const foods = FOODS.filter(([k]) => inv[k] > 0);
   if (foods.length) head('Comer');
   for (const [k, name, eat] of foods) row(name, `tenés ${inv[k]} · ${surv.known[k] ? macroText(k) : 'todavía no sabés qué te da'}`, true, () => { const bad = k.startsWith('hongo') && surv.mushroomIsBad(); inv[k]--; eat(bad); if (surv.learn(k)) pop('Anotado: ' + macroWords(k)); audio.eat(); }, 'Comer');
+  // Plantas: lo que sabés de cada una. Comerla entera es la forma de saber qué hace.
+  if (SPECIES.some((sp) => inv[sp.id] > 0)) head('Plantas');
+  SPECIES.forEach((s, sp) => {
+    if (inv[s.id] < 1) return;
+    const role = ROLE_OF[sp], k = surv.known['p' + sp];
+    row(s.name, `tenés ${inv[s.id]} · ${k === 2 ? ROLE_TEXT[role] : 'gusto ' + TASTE[role] + (surv.known['e' + sp] ? '; la comiste y no te hizo mal' : '; no sabés qué hace')}`, !(k === 2 && role === 'veneno'),
+      () => { inv[s.id]--; msg(surv.usePlant(sp)); audio.eat(); }, 'Comer');
+  });
+  if (inv.carbon > 0) {
+    head('Remedios');
+    row('Carbón molido', `tenés ${inv.carbon} · ${surv.known['c:carbon'] ? 'corta la intoxicación' : 'todavía no sabés para qué sirve'}`, true, () => {
+      inv.carbon--; stats.thirst = clamp(stats.thirst - 5);
+      const ok = surv.takeCharcoal();
+      if (ok && !surv.known['c:carbon']) { surv.known['c:carbon'] = 1; pop('Anotado: el carbón corta la intoxicación'); }
+      msg(ok ? 'Tragaste el carbón molido. El estómago afloja.' : 'Tragaste carbón. No te hizo nada.');
+    }, 'Tragar');
+  }
   head('Fabricar');
   for (const [name, need, ok, run, hide] of RECIPES) {
     if (hide && hide()) continue;
@@ -942,7 +1055,7 @@ function saveGame() {
   const data = {
     v: 1, seed: WORLD.seed, diff: game.diffName, time: game.time, dayN: game.dayN, alive: game.alive, pos: [player.pos.x, player.pos.z, player.yaw], battery: game.battery, brand: game.brand, notes: game.notes.length,
     beat: game.beat ? 1 : 0, surv: surv.save(), weather: [weather.kind, weather.left, weather.cloud, weather.rain, weather.wind],
-    fires: world.fires.map((f) => [f.x, f.z, f.fuel]), shelters: world.shelters.map((sh) => [sh.x, sh.z, sh.yaw, sh.bed ? 1 : 0, sh.wall ? 1 : 0]),
+    fires: world.fires.map((f) => [f.x, f.z, f.fuel, f.coal, Math.round(f.burnt)]), shelters: world.shelters.map((sh) => [sh.x, sh.z, sh.yaw, sh.bed ? 1 : 0, sh.wall ? 1 : 0]),
     rigs: world.rigs.map((r) => [r.type, r.x, r.z, r.n, Math.round(r.t)]), ghost: game.ghostMarks, hints: game.hints, hintLog: game.hintLog, docs: game.docs, radio: game.radio ? 1 : 0, diary: game.diary, fogDay: game.fogDay ? 1 : 0, firstFire: game.firstFire ? 1 : 0,
     cairns: world.cairns.map((c) => [c.position.x, c.position.z, c.userData.mine ? 1 : 0]), ni: world.items.length, gone, empty, logs, seen: Array.from(seen).join(''),
   };
@@ -959,7 +1072,7 @@ function loadGame() {
   surv.load(d.surv);
   [weather.kind, weather.left, weather.cloud, weather.rain, weather.wind] = d.weather;
   game.notes = NOTES.slice(0, d.notes);
-  for (const [x, z, fuel] of d.fires) world.buildFire(x, z).fuel = fuel;
+  for (const [x, z, fuel, coal = 0, burnt = 0] of d.fires) { const f = world.buildFire(x, z); f.fuel = fuel; f.coal = coal; f.burnt = burnt; }
   for (const [x, z, yaw, bed, wall] of d.shelters) { const sh = world.buildShelter(x, z, yaw); if (bed) world.upgradeShelter(sh, 'bed'); if (wall) world.upgradeShelter(sh, 'wall'); }
   for (const [type, x, z, n, t] of d.rigs || []) world.buildRig(type, x, z, n, t);
   game.ghostMarks = d.ghost || []; game.hints = d.hints || {}; game.hintLog = d.hintLog || []; game.docs = d.docs || []; game.radio = !!d.radio; game.diary = d.diary || []; game.fogDay = !!d.fogDay; game.firstFire = !!d.firstFire;
@@ -968,7 +1081,8 @@ function loadGame() {
   game.calm = game.docs.includes('last'); game.lastKnown = allPapers() && !!world.places.last;
   for (const [x, z, mine] of d.cairns) world.addCairn(x, z, !!mine);
   // Si cambió la cantidad de objetos del mundo (versión nueva del juego), las listas viejas no sirven.
-  if (d.ni !== world.items.length) { d.gone = []; d.empty = []; d.logs = []; }
+  // Salvo que la partida sea de antes de una tanda agregada al final (world.counts): esos índices siguen valiendo.
+  if (!world.counts.includes(d.ni)) { d.gone = []; d.empty = []; d.logs = []; }
   for (const i of d.gone) { const it = world.items[i]; if (it) { it.alive = false; it.mesh.visible = false; } }
   for (const [i, regrow] of d.empty) {
     const it = world.items[i]; if (!it) continue;
@@ -1005,7 +1119,9 @@ function sleep(fire) {
     // Pasar la noche a la intemperie sin que el fuego aguante te resfría.
     if (night && !roofed && !warmNight && !disturbed) { surv.chill = 130; setTimeout(() => msg('Amaneciste con fiebre. Dormir al descubierto y sin fuego pasa factura.'), 3200); }
     if (bed) stats.sanity = clamp(stats.sanity + hours * 1.5);
-    if (fire) { stats.warmth = clamp(Math.max(stats.warmth, 55)); fire.fuel = Math.max(0, fire.fuel - hours * 14); }
+    // Sin cama (la cabaña cuenta como cama) dormís sobre el suelo: bichos colorados. Solo pican.
+    if (!bed && !disturbed && Math.random() < (roofed ? 0.35 : 0.7)) { surv.hurt('rash', true); setTimeout(() => msg('Amaneciste con picaduras de bichos colorados en las piernas.'), 3600); }
+    if (fire) { stats.warmth = clamp(Math.max(stats.warmth, 55)); world.burnFire(fire, hours * 14); }
     else if (night) stats.warmth = clamp(stats.warmth - 25);
     if (soaked) { surv.wet = 1; stats.warmth = clamp(stats.warmth - 25); stats.health = clamp(stats.health - 6); }
     $('fade').classList.remove('on');
@@ -1071,7 +1187,7 @@ function advanceHours(h) {
     const st = game.stats, bits = [];
     if (st.hunger < 35) bits.push('Tengo hambre todo el tiempo.');
     if (st.thirst < 35) bits.push('La sed no afloja.');
-    if (surv.wounds.length) bits.push('La herida me late.');
+    if (surv.wounds.some((w) => w.type === 'cut')) bits.push('La herida me late.');
     if (surv.fever) bits.push('Tengo fiebre.');
     if (st.sanity < 40) bits.push('Anoche no estaba solo. O sí. No sé.');
     if (game.dayN === 4) bits.push('Amaneció con escarcha. Las noches vienen más frías.');
@@ -1117,13 +1233,13 @@ function update(dt) {
   if (game.bodyOpen) mx = my = 0;
   const mag = Math.min(1, Math.hypot(mx, my));
   const moving = mag > 0.05;
-  const sprint = (keys.has('ShiftLeft') || Math.hypot(input.x, input.y) > 0.93) && moving && my < 0 && !surv.winded && stats.energy > 5;
+  const sprint = (keys.has('ShiftLeft') || Math.hypot(input.x, input.y) > 0.93) && moving && my < 0 && !surv.winded && stats.energy > 5 && !surv.sprained;
   const sin = Math.sin(player.yaw), cos = Math.cos(player.yaw);
   fwd.set(-sin, 0, -cos);
   const depth = waterDepth(player.pos.x, player.pos.z);
   const wading = depth > 0.25;
   const legHurt = surv.wounds.some((w) => w.part > 1 && w.type === 'cut' && !w.bandaged);
-  const speed = (sprint ? 5.6 : 3.2) * (wading ? 0.55 : 1) * (stats.energy < 10 ? 0.7 : 1) * (surv.overloaded ? 0.8 : 1) * (legHurt ? 0.85 : 1);
+  const speed = (sprint ? 5.6 : 3.2) * (wading ? 0.55 : 1) * (stats.energy < 10 ? 0.7 : 1) * (surv.overloaded ? 0.8 : 1) * (legHurt ? 0.85 : 1) * (surv.sprained ? 0.72 : surv.limping ? 0.88 : 1);
   if (moving) {
     const n = Math.hypot(mx, my);
     const dx = (mx / n) * cos + (my / n) * sin, dz = -(mx / n) * sin + (my / n) * cos;
@@ -1137,7 +1253,8 @@ function update(dt) {
       if (sprint && slope < -0.55 && tSec - fellT > 5) {
         fellT = tSec;
         surv.hurt('cut', true); stats.health = clamp(stats.health - 9); stats.stamina = clamp(stats.stamina - 45);
-        msg('Corriste cuesta abajo y rodaste por la pendiente.');
+        if (Math.random() < 0.45) { surv.hurt('sprain', true); msg('Corriste cuesta abajo y rodaste por la pendiente. Te torciste el tobillo.'); }
+        else msg('Corriste cuesta abajo y rodaste por la pendiente.');
       }
     }
     player.pos.x += dx * speed * terrain * mag * dt;
@@ -1229,6 +1346,7 @@ function update(dt) {
   if (sprint && depth > 0.05 && !inPond() && Math.random() < dt * 0.22) { surv.wet = 1; stats.stamina = clamp(stats.stamina - 30); msg('Resbalaste en las piedras del arroyo. Quedaste empapado.'); }
   if (sprint && dark && Math.random() < dt * 0.05) {
     surv.hurt('cut', true); stats.stamina = clamp(stats.stamina - 35);
+    if (Math.random() < 0.25) surv.hurt('sprain', true);
     msg('Tropezaste con una raíz. Te cortaste la pierna.');
   }
   if (wading && Math.random() < dt * 0.035 && surv.wounds.filter((w) => w.type === 'leech').length < 3) {
@@ -1278,7 +1396,15 @@ function update(dt) {
   prey.update(dt, { pos: player.pos, moving, sprint, slow: mag < 0.6, day: world.day, rain: weather.rain });
   fauna.update(dt, { pos: player.pos, yaw: player.yaw, day: world.day, moving, lightOn: game.lightOn, sanity: stats.sanity, rain: weather.rain, fogRange: env.fogRange, t: tSec });
 
-  if ((waterT -= dt) <= 0) { waterT = 0.5; water = world.nearestWater(player.pos); }
+  if ((waterT -= dt) <= 0) {
+    waterT = 0.5; water = world.nearestWater(player.pos);
+    game.byWater = waterDepth(player.pos.x, player.pos.z) > -1.2 || !!lineDist(STREAM, player.pos.x, player.pos.z, 12);
+    // Mosquitos: cerca del agua, al amanecer y al atardecer, sin lluvia y lejos del humo. Solo pican.
+    if (game.byWater && !byFire && weather.rain < 0.2 && ((game.time >= 17.5 && game.time < 21.5) || (game.time >= 5 && game.time < 7.5)) && Math.random() < (surv.tools.poncho ? 0.003 : 0.006)) {
+      surv.hurt('rash', Math.random() < 0.5);
+      if (tSec - biteWarn > 60) { biteWarn = tSec; msg('Los mosquitos te están comiendo.'); }
+    }
+  }
   audio.update(dt, {
     pos: player.pos, fwd: fwd3, day: world.day, hour: game.time, cloud: weather.cloud, sanity: stats.sanity, fire: env.fire, water,
     rain: weather.rain, wind: weather.wind, roofed: sheltered, exert: clamp((45 - stats.stamina) / 45, 0, 1),
@@ -1308,6 +1434,7 @@ function nextNeed() {
   for (const w of surv.wounds) { if (w.infected) inf = true; else if (w.type === 'cut' && !w.bandaged) cut = true; }
   if (cut) return 'Sangrás. Vendate: libreta, Cuerpo.';
   if (inf) return inv.hierba > 0 ? 'Herida infectada. Ponele la hierba: libreta, Cuerpo.' : 'Herida infectada. Buscá hierba de flores blancas.';
+  if (surv.sprained) return 'Tobillo torcido. Entablillalo: libreta, Cuerpo.';
   if (stats.warmth < 35) return 'Tenés frío. Arrimate a un fuego o metete bajo techo.';
   if (stats.thirst < 35) return surv.can === 'limpia' || surv.canteen > 0 ? 'Sed. Tenés agua limpia: tomá.' : surv.can ? 'Sed. Llená la lata y hervila.' : 'Sed. Buscá agua.';
   let low = 'prot';
@@ -1316,6 +1443,8 @@ function nextNeed() {
   if (stats[low] < 30) return NEED_MACRO[low];
   if (stats.energy < 25) return 'Agotado. Dormí junto al fuego o bajo techo.';
   if (surv.fever) return 'Fiebre. Dormí seco y abrigado.';
+  if (surv.parasites > 0) return 'Parásitos. Comé y tomá de más hasta que pasen.';
+  if (surv.poison > 0) return 'Intoxicado. Quedate quieto y tomá agua limpia.';
   if (game.time >= 15 && game.time < 18) {
     const lf = world.litFire(player.pos);
     if ((lf && lf.dist < 7 ? lf.fire.fuel : 0) + inv.palo * 36 + inv.lena * 125 < 150) return `Quedan ${Math.ceil(18 - game.time)} h de luz. Te falta leña para la noche.`;
@@ -1349,7 +1478,7 @@ function hints() {
   if (game.time > 18.2 && !lit) hint('noche', 'Está por anochecer. Sin fuego la noche enfría, cansa mucho más y baja la cordura.');
   if (stats.thirst < 45) hint('sed', 'El agua de la laguna y del arroyo puede enfermarte. Con una lata se hierve en el fuego.');
   if (stats.prot < 45 || stats.carb < 45 || stats.fat < 45) hint('macros', 'El hambre son tres cosas: proteínas, carbohidratos y grasas. Cada comida da algo distinto; comer siempre lo mismo no alcanza.');
-  if (surv.wounds.length) hint('herida', 'Estás herido. En la libreta, pestaña Cuerpo, tocá la herida para tratarla con una hoja.');
+  if (surv.wounds.some((w) => w.type === 'cut')) hint('herida', 'Estás herido. En la libreta, pestaña Cuerpo, tocá la herida para tratarla con una hoja.');
   if (surv.wet > 0.4) hint('mojado', 'Mojado perdés calor rápido. Secate junto al fuego o bajo un refugio.');
   if (stats.sanity < 50) hint('cordura', 'La cordura baja en la oscuridad. Sube junto al fuego y con la luz del día.');
   if (game.notes.length && !game.panel) hint('notas', 'Todo lo escrito queda en la libreta, pestaña Papeles. El mapa se completa al caminar y marca los lugares que encontrás.');
@@ -1362,6 +1491,9 @@ function hints() {
   if (game.battery < 25) hint('pilas', 'Quedan pocas pilas. Una antorcha de palo y yesca alumbra sin gastarlas.');
   if (prey.near && prey.near.d < 14) hint('presa', 'Un animal chico. Si te acercás despacio te deja llegar; con la lanza se caza, o dejá un lazo y alejate.');
   if (surv.tools.filo && !surv.tools.lanza) hint('filo', 'Con el filo y un palo hacés una lanza para pescar en la laguna.');
+  if (target && target.type === 'flora') hint('planta', 'Hay plantas que no conocés. Probá una punta: el gusto dice algo. Lo dulce no hace mal; de las tres amargas, una es veneno. Lo que aprendas queda en la libreta, en Saber.');
+  if (surv.wounds.some((w) => w.type === 'rash')) hint('picaduras', 'Las picaduras no lastiman, pero pican y bajan la cordura. Se van solas en un rato. Una hierba machacada las calma antes, pero guardá alguna para las heridas. El humo de un fuego aleja a los mosquitos.');
+  if (surv.limping) hint('torcedura', 'Te torciste el tobillo. Entablillalo en la libreta, pestaña Cuerpo, con un palo y una hoja. Hasta entonces no podés correr.');
 }
 
 let hudT = 0, actT = 0, warned = {}, invSig = '', statusSig = '', needSig = '', needN = 0;
@@ -1420,7 +1552,7 @@ function hud(dt) {
   $('batt').style.strokeDashoffset = (135.1 * (1 - game.battery / 100)).toFixed(1);
   $('q-light').classList.toggle('on', game.lightOn);
   $('q-light').classList.toggle('weak', game.battery < 20);
-  const hurtNow = surv.wounds.some((w) => !w.bandaged);
+  const hurtNow = surv.wounds.some((w) => !w.bandaged && w.type !== 'rash');
   $('q-book').classList.toggle('alert', hurtNow);
   if (game.peekUntil && performance.now() > game.peekUntil) lowerWatch();
   // Sin medidores, el cuerpo avisa: bordes rojos con poca salud, azulados con frío.
@@ -1474,7 +1606,7 @@ function showLog() {
 
 function die() {
   game.running = false;
-  logRun('murió por ' + surv.cause);
+  logRun('murió por ' + surv.cause); hideSheet();
   if (document.exitPointerLock) document.exitPointerLock();
   const hours = Math.floor(game.alive / HOUR);
   $('ov-text').textContent = `Te venció ${surv.cause}. Sobreviviste ${Math.floor(hours / 24)} día(s) y ${hours % 24} hora(s). Nadie te encontró.`;
@@ -1503,7 +1635,7 @@ function tickSignal(dt) {
   }
 }
 function rescued() {
-  game.running = false;
+  game.running = false; hideSheet();
   if (document.exitPointerLock) document.exitPointerLock();
   const hours = Math.floor(game.alive / HOUR);
   logRun('lo rescataron');
@@ -1520,7 +1652,7 @@ function rescued() {
 }
 
 function escape() {
-  game.running = false;
+  game.running = false; hideSheet();
   if (document.exitPointerLock) document.exitPointerLock();
   const hours = Math.floor(game.alive / HOUR), nn = game.notes.length;
   logRun('salió del bosque');
@@ -1548,6 +1680,7 @@ function setPaused(p) {
   game.paused = p;
   $('overlay').hidden = !p;
   if (p) {
+    hideSheet();
     $('ov-text').textContent = 'Pausa.';
     $('ov-help').hidden = true;
     $('start').textContent = 'Continuar';

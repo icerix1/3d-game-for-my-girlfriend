@@ -34,6 +34,7 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
 | Revisar el cuerpo | B | Botón de la figura |
 | Dormir (junto al fuego) | R | Botón |
 | Linterna | F | Botón de la linterna |
+| Acciones que no entran en pantalla | Tab (y el número del renglón) | Botón "Más" |
 
 ## Qué hay
 
@@ -65,14 +66,37 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
   segundos y puede fallar, sobre todo bajo la lluvia. Se alimenta con palos o leña.
 - Agua: tomarla cruda puede dar parásitos. Con una lata se junta, se hierve en
   el fuego y se toma limpia. La lluvia también llena la lata.
+- Los parásitos duran: unos quince minutos si no hacés nada. No dan fiebre;
+  gastás lo que comés más rápido y te da sed.
 - Comida: bayas rojas y hongos lisos se comen; las bayas oscuras y los hongos
   con pintas claras intoxican.
 - Cuerpo (tecla B o el botón de la figura): cortes, sanguijuelas e infecciones. Los cortes se vendan con
   hojas; las infecciones se curan con hierba medicinal (flores blancas).
   Debajo de los brazos y las piernas hay una lista de lo que anda mal, con qué
   te hace y cómo se trata; lo que te está sacando salud va primero.
+- Picaduras: mosquitos al atardecer cerca del agua (el fuego los corre) y
+  bichos colorados si dormís sin cama de hojas. Solo pican: ponen nervioso y
+  se van solas. Una hierba machacada las calma antes.
+- Torcedura: rodar por un barranco o tropezar a oscuras te puede torcer el
+  tobillo. Caminás despacio y no podés correr hasta entablillarlo (un palo y
+  una hoja, desde Cuerpo); después es cuestión de tiempo.
 - Refugio (6 palos y 6 hojas): protege de la lluvia y permite dormir.
 - Linterna con pilas que se gastan.
+
+**Plantas que no conocés**
+- Seis plantas del bosque: flor amarilla (en los claros), baya blanca (bajo
+  los abetos), helecho rojizo (a la sombra de los robles), hongo de repisa (al
+  pie de los árboles muertos), espiga violeta (al borde de los barrancos) y
+  berro de arroyo (en la orilla). Lo que hace cada una cambia con cada bosque:
+  una se come, una baja la fiebre, una saca los parásitos, una sirve para
+  heridas y picaduras, una despabila y una es veneno.
+- La primera vez mordés una punta y anotás el gusto (dulzón, amargo, áspero);
+  después se juntan. El gusto orienta pero no alcanza: hay tres amargas. El
+  efecto se anota cuando lo vivís (la que baja la fiebre no hace nada si no
+  tenés fiebre) y queda en Saber, con dónde crece cada una.
+- Carbón: una fogata apagada deja carbón (G). Molido y tragado, desde la
+  mochila, corta una intoxicación; con uno y la lata se filtra el agua sin
+  hervirla.
 
 **Objetivo**
 - Hay cuatro campamentos abandonados sobre los recorridos (sendero a la laguna,
@@ -93,7 +117,9 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
 - La antorcha se enciende en una fogata (X), alumbra menos que la linterna y
   se consume, pero no gasta pilas. Ocupa la misma mano que la linterna.
 - En la fogata se asan pescado y hongos (K): asados alimentan mucho más.
-- Dormir baja la fiebre y cura intoxicaciones y parásitos.
+- Dormir baja la fiebre, cura intoxicaciones y va sacando los parásitos.
+- Entre lo que hay para comer y lo que se fabrica están las plantas que
+  juntaste y los remedios (carbón molido).
 - Arriba de todo están las barras de lo que el cuerpo pide y lo que hay para
   comer, con lo que da cada cosa si ya la probaste; debajo, lo que se fabrica.
 
@@ -156,7 +182,10 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
   algún cuadrante está bajo, con su nombre al lado.
 - Una sola libreta (I) con pestañas: Cuerpo, Mochila, Saber, Mapa, Papeles y
   Diario. En Saber queda lo que aprendiste: qué da cada comida que probaste y
-  los males que ya tuviste, con su tratamiento.
+  los males que ya tuviste, con su tratamiento, y las plantas que probaste.
+- Los botones de acción tienen tope: cuatro en el celular y seis en la compu.
+  Si hay más, las menos urgentes quedan detrás de "Más" (Tab), en una hoja
+  que se cierra tocando afuera; en la compu cada renglón tiene su número.
 - Subtítulos opcionales que describen cada sonido y de dónde viene.
 
 **Animales y comida**
@@ -251,7 +280,7 @@ cuando la niebla los tapa.
 Parámetros en la URL: `?semilla=0&hora=23&cordura=20&palos=6` arranca de noche, con poca
 cordura y con palos; `?q=baja|media|alta` fuerza la calidad y
 `?clima=clear|overcast|rain|storm` el clima inicial; `?prot=20&carb=20&grasa=20`
-fijan lo que el cuerpo tiene de cada cosa. En la consola, `__game.mind.trigger(0, 'whisper')` dispara
+fijan lo que el cuerpo tiene de cada cosa; `?flora=2` arranca con las seis plantas ya conocidas. En la consola, `__game.mind.trigger(0, 'whisper')` dispara
 un evento (`snap`, `silence`, `follow`, `knock`, `flicker`, `firelie`,
 `whisper`, `cairn`, `breath`).
 
@@ -264,6 +293,7 @@ un evento (`snap`, `silence`, `follow`, `knock`, `flicker`, `firelie`,
 - `src/fx.js`: cielo y nubes, agua, lluvia, luciérnagas, fuego, postprocesado.
 - `src/weather.js`: clima y relámpagos.
 - `src/survival.js`: necesidades, mochila, heridas, enfermedades, panel del cuerpo.
+- `src/flora.js`: las seis plantas, sus gustos y el papel que le toca a cada una según la semilla.
 - `src/hands.js`: brazos en primera persona (modelo de mano con esqueleto).
 - `src/fauna.js`: pájaros, ciervos y ojos en la oscuridad.
 - `src/prey.js`: conejos y perdices que se pueden cazar.

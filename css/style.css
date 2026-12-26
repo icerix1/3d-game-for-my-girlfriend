@@ -359,3 +359,21 @@ body:not(.peek):not(.classic) #macros.low #macro-legend li:not(.low) { display: 
 /* Con la libreta abierta los avisos quedaban detrás de la hoja ("Anotado: …" al comer desde la mochila): van encima, con fondo oscuro para leerse sobre el papel. */
 body.reading #pops { z-index: 11; }
 body.reading #pops span { background: rgba(13,16,11,.88); padding: 3px 12px; border-radius: 3px; }
+/* ---- Más: las acciones que no entran ---- */
+#sheet { position: fixed; z-index: 6; width: min(300px, 80vw); padding: 8px; background: var(--paper); box-shadow: 0 4px 14px rgba(0,0,0,.6); transform: rotate(-.4deg); left: 50%; top: 20%; margin-left: max(-150px, -40vw); max-height: 76dvh; overflow-y: auto; overscroll-behavior: contain; }
+#sheet .more-row { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; align-items: center; width: 100%; min-height: 48px; text-align: left; padding: 7px 10px; margin: 4px 0; background: rgba(42,35,24,.07); border: 1px solid rgba(42,35,24,.35); border-radius: 2px; color: #2a2318; }
+#sheet .more-row b { font-family: var(--note); font-size: 16px; font-weight: 600; }
+#sheet .more-row i { font: 700 11px var(--label); font-style: normal; letter-spacing: .16em; padding: 6px 10px; background: #2a2318; color: #e2d8bf; }
+/* La tecla de "Más" es una palabra (Tab): el círculo se estira en píldora. Las de una letra siguen redondas. */
+.act .k { padding: 0 4px; border-radius: 11px; }
+@media (pointer: coarse) {
+  /* De pie: no sube más allá de la columna de botones rápidos (si no entra todo, se desplaza). */
+  #sheet { left: auto; top: auto; margin: 0; right: max(14px, env(safe-area-inset-right)); bottom: 130px; max-height: calc(100dvh - 390px); }
+  #sheet .more-row i { display: none; }
+  .act { min-height: 44px; }
+}
+@media (pointer: coarse) and (max-height: 480px) {
+  /* Acostado: a la izquierda de los botones rápidos y de las acciones, para no tapar ninguno. */
+  #sheet { bottom: 12px; right: 250px; max-height: calc(100dvh - 24px); }
+  #quick { flex-direction: row; }
+}
