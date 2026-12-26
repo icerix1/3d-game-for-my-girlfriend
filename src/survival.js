@@ -11,17 +11,20 @@ export const ITEMS = {
   nuez: { name: 'Nueces', w: 0.05 }, raiz: { name: 'Raíces', w: 0.2 }, raizC: { name: 'Raíces asadas', w: 0.2 }, huevo: { name: 'Huevos', w: 0.1 }, huevoC: { name: 'Huevos asados', w: 0.1 },
   carne: { name: 'Carne cruda', w: 0.5 }, carneC: { name: 'Carne asada', w: 0.5 }, ahumado: { name: 'Ahumado', w: 0.3 },
   pescado: { name: 'Pescado crudo', w: 0.4 }, pescadoC: { name: 'Pescado asado', w: 0.4 }, hongo: { name: 'Hongos', w: 0.05 }, hongoC: { name: 'Hongos asados', w: 0.05 },
-  carbon: { name: 'Carbón', w: 0.1 }, fibra: { name: 'Fibras', w: 0.05 }, cordel: { name: 'Cordel', w: 0.1 },
+  carbon: { name: 'Carbón', w: 0.1 }, fibra: { name: 'Fibras', w: 0.05 }, cordel: { name: 'Cordel', w: 0.1 }, seco: { name: 'Charqui', w: 0.2 },
 };
 for (const sp of SPECIES) ITEMS[sp.id] = { name: sp.name, w: 0.05 };
 // Qué especie hace qué en este bosque (cambia con la semilla).
 const CURA = ROLE_OF.indexOf('cura'), FIEBRE = ROLE_OF.indexOf('fiebre'), PANZA = ROLE_OF.indexOf('panza');
 export const PARTS = ['Brazo izq.', 'Brazo der.', 'Pierna izq.', 'Pierna der.'];
-const SPOIL = { carne: 1500, pescado: 1500, carneC: 2600, pescadoC: 2600, huevo: 3200 };
+// Lo fresco: segundos que aguanta en la mochila. El canasto no lo recibe. Ahumado y charqui no están: no se echan a perder.
+export const SPOIL = { carne: 1500, pescado: 1500, carneC: 2600, pescadoC: 2600, huevo: 3200 };
+// Peso de lo guardado en un canasto ({ clave: cantidad }).
+export const weightOf = (store) => { let w = 0; for (const k in store) w += store[k] * ITEMS[k].w; return w; };
 // Qué da cada comida: [proteínas, carbohidratos, grasas, agua]. Las bayas se comen en la planta: no pasan por la mochila.
 export const NUTRI = {
   baya: [1, 26, 0, 6], hongo: [4, 9, 0, 3], hongoC: [8, 18, 1, 0], nuez: [3, 3, 13, -1], raiz: [1, 9, 0, -4], raizC: [2, 30, 0, -2],
-  huevo: [8, 0, 6, 2], huevoC: [15, 1, 14, 0], pescado: [11, 0, 3, 2], pescadoC: [30, 0, 8, 0], carne: [13, 0, 6, 2], carneC: [38, 0, 18, 0], ahumado: [30, 0, 12, -5],
+  huevo: [8, 0, 6, 2], huevoC: [15, 1, 14, 0], pescado: [11, 0, 3, 2], pescadoC: [30, 0, 8, 0], carne: [13, 0, 6, 2], carneC: [38, 0, 18, 0], ahumado: [30, 0, 12, -5], seco: [30, 0, 12, -3],
 };
 export const MACROS = [['prot', 'Proteínas'], ['carb', 'Carbohidratos'], ['fat', 'Grasas']];
 // Males: id → [nombre, qué te hace, cómo se trata]. El orden es el de la lista del cuerpo.
@@ -53,7 +56,7 @@ export class Survival {
     // El hambre ya no es una barra: queda como promedio de las tres, solo para el código y las partidas de antes.
     Object.defineProperty(this.stats, 'hunger', { enumerable: false, configurable: true, get() { return (this.prot + this.carb + this.fat) / 3; }, set(v) { this.prot = this.carb = this.fat = clamp(v); } });
     this.inv = { palo: 0, lena: 0, yesca: 0, hoja: 0, hierba: 0, pila: 0, piedra: 0, antorcha: 0, pescado: 0, pescadoC: 0, hongo: 0, hongoC: 0, nuez: 0, raiz: 0, raizC: 0, huevo: 0, huevoC: 0, carne: 0, carneC: 0, ahumado: 0,
-      flor: 0, bayab: 0, helecho: 0, repisa: 0, espiga: 0, berro: 0, carbon: 0, fibra: 0, cordel: 0 };
+      flor: 0, bayab: 0, helecho: 0, repisa: 0, espiga: 0, berro: 0, carbon: 0, fibra: 0, cordel: 0, seco: 0 };
     this.tools = { filo: false, lanza: false, poncho: false, manta: false, bolsa: false, hacha: false, brujula: false, cantimplora: false };
     this.canteen = 0;           // tragos de agua buena en la cantimplora (hasta 3)
     this.fresh = {};            // cuánto le queda a cada comida fresca antes de echarse a perder

@@ -142,7 +142,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 @media (max-width: 520px) {
   .g { width: 34px; height: 34px; } #gauges { gap: 4px; max-width: 160px; }
-  #msgs { top: 27%; } #msgs div { font-size: 15.5px; }
+  /* De pie los botones rápidos son una columna a la derecha: los mensajes van debajo de ella, no detrás del botón de pausa. */
+  #msgs { top: max(27%, calc(246px * var(--btn, 1))); } #msgs div { font-size: 15.5px; }
   #quick { flex-direction: column; }
 }
 
@@ -352,7 +353,7 @@ body:not(.peek):not(.classic) #macros.low #macro-legend li:not(.low) { display: 
   #map { max-width: min(100%, calc(100dvh - 70px)); }
 }
 /* Con el reloj arriba la columna de la izquierda es más alta: los mensajes van debajo (vertical) o al costado (apaisado), no encima. */
-@media (max-width: 520px) { body.peek #msgs, body.classic #msgs { top: 36%; } }
+@media (max-width: 520px) { body.peek #msgs, body.classic #msgs { top: max(36%, calc(246px * var(--btn, 1))); } }
 @media (pointer: coarse) and (max-height: 480px) { body.peek #msgs, body.classic #msgs { padding: 0 72px 0 284px; } }
 /* Apaisado, la pista caía sobre "Cordura" y "Aliento" justo la primera vez que mirás el reloj: va a la derecha de la columna. */
 @media (pointer: coarse) and (max-height: 480px) { #hint { left: calc(50% + 106px); width: min(430px, calc(100vw - 372px)); } }
@@ -377,5 +378,10 @@ body.reading #pops span { background: rgba(13,16,11,.88); padding: 3px 12px; bor
   #sheet { bottom: 12px; right: 250px; max-height: calc(100dvh - 24px); }
   #quick { flex-direction: row; }
 }
+/* Canasto: renglones de dos zonas (pasar uno / pasar todo). Lo que no se puede guardar queda apagado. */
+.rec.two { display: flex; padding: 0; } .rec.two .mv { flex: 1; text-align: left; padding: 9px 10px; background: none; border: 0; color: inherit; }
+.rec.two .mv b, .rec.two .mv span { display: block; }
+.rec.two .all { width: 64px; min-height: 44px; border: 0; background: #2a2318; color: #e2d8bf; font: 700 11px var(--label); letter-spacing: .16em; text-transform: uppercase; }
+.rec.two.off { opacity: .42; }
 /* Receta recién anotada: el aro de la libreta en verde hasta que abrís la mochila. */
 #q-book.new svg.ring circle { stroke: var(--moss); }

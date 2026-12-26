@@ -904,8 +904,22 @@ export function createWorld(scene, tex, Q) {
 
   // Cosas que dejás armadas y trabajan solas: trampa de peces (en el arroyo) y colector de lluvia.
   const rigs = [];
-  function buildRig(type, x, z, n = 0, t = 0) {
+  // Secadero y canasto: la forma es siempre la misma, así que se arma una vez y la comparten todos.
+  // Lo colgado tiene una geometría por cantidad de piezas (1 a 4) y dos materiales: fresco y seco. Se lee de lejos.
+  const DRY = { carne: 600, pescado: 450 };   // segundos al sol para que una pieza quede seca
+  const rackFrame = new Builder();
+  for (const sx of [-0.7, 0.7]) for (const sd of [-1, 1]) rackFrame.add(new THREE.CylinderGeometry(0.025, 0.03, 1.35, 5).rotateX(sd * 0.35).translate(sx, 0.634, -sd * 0.188));   // dos pares en X que se cruzan a la altura de la vara
+  const rackFrameGeo = rackFrame.add(new THREE.CylinderGeometry(0.02, 0.02, 1.6, 5).rotateZ(Math.PI / 2).translate(0, 1.15, 0)).build();
+  const rackGeo = [null];
+  for (let k = 1; k <= 4; k++) { const hb = new Builder(); for (let i = 0; i < k; i++) hb.add(new THREE.BoxGeometry(0.05, 0.24, 0.13).translate(-0.5 + i * 0.33, 1.0, 0)); rackGeo.push(hb.build()); }
+  const freshMat = new THREE.MeshLambertMaterial({ color: 0x8a4a40 }), dryMat = new THREE.MeshLambertMaterial({ color: 0x4e3226 });
+  const cacheMat = new THREE.MeshLambertMaterial({ map: tex.bark.map, color: 0xd8c0a0, side: THREE.DoubleSide });
+  const cacheB = new Builder().add(new THREE.CylinderGeometry(0.34, 0.27, 0.45, 10, 1, true).translate(0, 0.25, 0)).add(new THREE.CircleGeometry(0.27, 10).rotateX(-Math.PI / 2).translate(0, 0.03, 0));
+  for (const y of [0.08, 0.25, 0.45]) cacheB.add(new THREE.TorusGeometry(0.31, 0.015, 4, 12).rotateX(Math.PI / 2).translate(0, y, 0));
+  const cacheGeo = cacheB.build();
+  function buildRig(type, x, z, n = 0, t = 0, data = null) {
     const g = new THREE.Group(), b = new Builder();
+    let hang = null;
     if (type === 'snare') {
       // Lazo: una vara doblada con un nudo corredizo a ras del suelo.
       b.add(new THREE.CylinderGeometry(0.014, 0.02, 0.9, 5).rotateZ(0.5).translate(-0.2, 0.4, 0));
@@ -918,6 +932,13 @@ export function createWorld(scene, tex, Q) {
       for (const x0 of [-0.3, 0, 0.3]) b.add(new THREE.TorusGeometry(0.2 - Math.abs(x0) * 0.15, 0.012, 4, 10).rotateY(Math.PI / 2).translate(x0, 0.2, 0));
       g.add(new THREE.Mesh(b.build(), woodMat));
       g.position.set(x, heightAt(x, z) + Math.max(0.1, waterDepth(x, z) - 0.14), z);   // asoma apenas del agua
+    } else if (type === 'rack') {
+      hang = new THREE.Mesh(rackGeo[1], freshMat);
+      g.add(new THREE.Mesh(rackFrameGeo, woodMat), hang);
+      g.position.set(x, heightAt(x, z), z);
+    } else if (type === 'cache') {
+      g.add(new THREE.Mesh(cacheGeo, cacheMat));
+      g.position.set(x, heightAt(x, z), z);
     } else {
       for (let i = 0; i < 3; i++) { const a = i * 2.094; b.add(new THREE.CylinderGeometry(0.02, 0.024, 0.8, 5).translate(Math.cos(a) * 0.3, 0.4, Math.sin(a) * 0.3)); }
       g.add(new THREE.Mesh(b.build(), woodMat));
@@ -925,11 +946,22 @@ export function createWorld(scene, tex, Q) {
       bowl.position.y = 0.62; g.add(bowl);
       g.position.set(x, heightAt(x, z), z);
     }
-    g.traverse((o) => { if (o.isMesh) o.castShadow = shadows; });
+    if (!hang && type !== 'cache') g.traverse((o) => { if (o.isMesh) o.castShadow = shadows; });   // secadero y canasto: cosas chicas, sin sombra
     scene.add(g);
     const r = { type, x, z, n, t, group: g };
+    if (type === 'rack') { r.slots = data || []; r.hang = hang; r.rotted = false; syncRack(r); }   // slots: { k: 'carne' | 'pescado', p: 0..1 de seco, a: segundos colgado }
+    else if (type === 'cache') r.store = data || {};   // { clave: cantidad }
     rigs.push(r);
     return r;
+  }
+  // Lo que cuelga del secadero: tantas piezas como haya, oscuras cuando están todas secas.
+  function syncRack(r) {
+    const n = r.slots.length;
+    r.hang.visible = n > 0;
+    if (!n) return;
+    let dry = true;
+    for (let i = 0; i < n; i++) if (r.slots[i].p < 1) dry = false;
+    r.hang.geometry = rackGeo[n]; r.hang.material = dry ? dryMat : freshMat;
   }
 
   // La cabaña también da techo, pero no es un refugio tuyo: va aparte.
@@ -958,7 +990,7 @@ export function createWorld(scene, tex, Q) {
     items, fires, shelters, cairns, camps, day: 1, fireLight, buildFire, buildShelter, addCairn, env,
     sheltered: (p) => nearShelter(p.x, p.z, 1.7),
     shelterAt: (p) => shelters.find((s) => Math.hypot(s.x - p.x, s.z - p.z) < 1.7) || roofs.find((s) => Math.hypot(s.x - p.x, s.z - p.z) < 2.3) || null,
-    upgradeShelter, rigs, buildRig, places, counts, isClearing: (x, z) => density(x, z) < 0.4,
+    upgradeShelter, rigs, buildRig, syncRack, places, counts, isClearing: (x, z) => density(x, z) < 0.4,
     // Quema leña de una fogata. Cada 200 quemados dejan un pedazo de carbón (hasta 3), que se saca cuando se apaga.
     burnFire(f, amount) {
       const use = Math.min(f.fuel, amount);
@@ -1085,7 +1117,19 @@ export function createWorld(scene, tex, Q) {
         for (const r of rigs) {
           if (r.type === 'snare') { if (r.n < 1 && Math.hypot(r.x - p.x, r.z - p.z) > 18 && (r.t += slowT) > 150) { r.t = 0; r.n = 1; } }   // cae algo solo si no estás cerca
           else if (r.type === 'trap') { if (r.n < 2 && (r.t += slowT) > 110) { r.t = 0; r.n++; } }   // un pez cada unas 4 horas de juego
-          else if (wx.rain > 0.15 && r.n < 3 && (r.t += slowT * wx.rain) > 22) { r.t = 0; r.n++; }
+          else if (r.type === 'collector') { if (wx.rain > 0.15 && r.n < 3 && (r.t += slowT * wx.rain) > 22) { r.t = 0; r.n++; } }
+          else if (r.type === 'rack' && r.slots.length) {
+            // Seca rápido con un fuego al lado, a su ritmo con sol, casi nada de noche; la lluvia sin techo lo deshace.
+            let lit = false;
+            for (const f of fires) if (f.fuel > 0 && Math.hypot(f.x - r.x, f.z - r.z) < 3.5) lit = true;
+            const wetting = wx.rain > 0.15 && !nearShelter(r.x, r.z, 3.6), rate = wetting ? -0.5 : lit ? 2.5 : world.day > 0.5 ? 1 : 0.15;
+            for (let i = r.slots.length - 1; i >= 0; i--) {
+              const s = r.slots[i];
+              s.p = Math.min(1, Math.max(0, s.p + rate * slowT / DRY[s.k]));
+              if (s.p < 1 && (s.a += slowT) > 2400) { r.slots.splice(i, 1); r.rotted = true; }   // demasiado tiempo colgado sin secarse: se pudre
+            }
+            syncRack(r);
+          }
         }
         for (const c of terrainChunks) c.m.visible = Math.hypot(c.x - p.x, c.z - p.z) < env.fogRange * 1.15 + c.r;
         slowT = 0;

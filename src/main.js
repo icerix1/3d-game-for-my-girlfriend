@@ -8,7 +8,7 @@ import { loadTextures, ATLAS } from './textures.js';
 import { createFireFX, createPost, createRain, createFireflies, createFootprints } from './fx.js';
 import { U } from './vegetation.js';
 import { Weather } from './weather.js';
-import { Survival, renderBody, bodySummary, ITEMS, NUTRI, MACROS, AILMENTS, WEAR } from './survival.js';
+import { Survival, renderBody, bodySummary, ITEMS, NUTRI, MACROS, AILMENTS, WEAR, SPOIL, weightOf } from './survival.js';
 import { createHands } from './hands.js';
 import { createFauna } from './fauna.js';
 import { createPrey } from './prey.js';
@@ -117,7 +117,7 @@ function pop(text, cls = '') {
   setTimeout(() => el.remove(), 1500);
 }
 function flash(kind) { const el = $('flash'); el.className = ''; void el.offsetWidth; el.className = kind; }
-const SOUND_OF = { palo: 'wood', lena: 'wood', antorcha: 'wood', yesca: 'leaf', hoja: 'leaf', hierba: 'leaf', piedra: 'stone', pila: 'metal', carbon: 'stone', fibra: 'leaf', cordel: 'leaf' };
+const SOUND_OF = { palo: 'wood', lena: 'wood', antorcha: 'wood', yesca: 'leaf', hoja: 'leaf', hierba: 'leaf', piedra: 'stone', pila: 'metal', carbon: 'stone', fibra: 'leaf', cordel: 'leaf', seco: 'food' };
 for (const sp of SPECIES) SOUND_OF[sp.id] = 'leaf';
 // Encontrar algo que cambia cómo jugás: se anuncia aparte, con su tono.
 function reward(name, text) { pop(name, 'big'); audio.sting(); buzz([30, 60, 30]); if (text) msg(text); }
@@ -161,6 +161,7 @@ const game = {
   floraRoles: ROLE_OF,    // qué hace cada especie en este bosque (para pruebas)
   byWater: false,         // a pocos metros del agua: se revisa dos veces por segundo
   more: null,             // acciones que no entraron en pantalla y esperan detrás de "Más"
+  storeRig: null,         // canasto abierto en la pestaña Mochila (null: la mochila de siempre)
 };
 // Parámetros de prueba para el cuerpo: valen en una partida nueva y también sobre una guardada.
 function statParams() {
@@ -299,6 +300,17 @@ addEventListener('contextmenu', (e) => e.preventDefault());
 const RAW = { carne: ['carne', 'meat'], pescado: ['pescado', 'fish'], huevo: ['huevos', 'egg'], raiz: ['raíces', 'root'], hongo: ['hongos', 'mushroom'] };
 const rawFood = () => Object.keys(RAW).find((k) => inv[k] > 0) || null;
 const inPond = () => Math.hypot(player.pos.x - WORLD.pond.x, player.pos.z - WORLD.pond.z) < WORLD.pond.r + 1;
+// Secadero: cuántas piezas ya están secas, y qué tenés para colgar. Sin listas nuevas: se pregunta diez veces por segundo.
+const rackReady = (r) => { let n = 0; for (const s of r.slots) if (s.p >= 1) n++; return n; };
+const rackHang = () => (inv.carne > 0 ? 'carne' : inv.pescado > 0 ? 'pescado' : null);
+// Pasa a la mochila hasta `want` piezas de k, las que entren, en un solo "+n". Devuelve cuántas pasaron.
+function pocket(k, want) {
+  let n = 0;
+  const w = ITEMS[k].w, free = surv.maxW() + 0.001 - surv.weight();
+  while (n < want && w * (n + 1) <= free) n++;
+  if (n < want) msg('No podés cargar más peso.');
+  return n && surv.add(k, n) ? n : 0;
+}
 const USE_LABEL = {
   crate: 'Abrir el cajón', tower: 'Subir a la torre', truck: 'Revisar la camioneta', well: 'Sacar agua del aljibe', blind: 'Subir al puesto', graves: 'Mirar las cruces', radio: 'Revisar la caseta', last: 'Revisar el campamento', stone: 'Agarrar piedra', nut: 'Juntar nueces', root: 'Arrancar raíz', nest: 'Sacar los huevos',
   stick: 'Agarrar palo', bush: 'Comer bayas', mushroom: 'Juntar hongos', tinder: 'Juntar pasto seco (yesca)',
@@ -336,6 +348,12 @@ function availableActions() {
       const r = target.rig;
       if (r.type === 'snare') a.push(['use', r.n > 0 ? 'Sacar la presa' : 'Lazo vacío', 'E']);
       else if (r.type === 'trap') a.push(['use', r.n > 0 ? `Sacar pescado (${r.n})` : 'Trampa vacía', 'E']);
+      else if (r.type === 'rack') {
+        const ready = rackReady(r), hk = rackHang(), room = r.slots.length < 4;
+        if (ready) a.push(['use', 'Sacar lo seco (' + ready + ')', 'E']);
+        if (hk && room) a.push([ready ? 'alt' : 'use', 'Colgar ' + hk, ready ? 'G' : 'E']);
+        if (!ready && !(hk && room)) a.push(['use', r.slots.length ? 'Secadero: todavía le falta' : 'Secadero vacío', 'E']);
+      } else if (r.type === 'cache') a.push(['use', 'Abrir el canasto', 'E']);
       else {
         a.push(['use', r.n > 0 ? `Beber del colector (${r.n})` : 'Colector vacío', 'E']);
         if (r.n > 0 && surv.can && surv.can !== 'limpia') a.push(['alt', 'Llenar la lata', 'G']);
@@ -556,6 +574,20 @@ function doAction(id) {
 
   if (target.type === 'rig') {
     const r = target.rig;
+    if (r.type === 'rack') {
+      const ready = rackReady(r), hk = rackHang(), room = r.slots.length < 4;
+      // Si algo se pudrió, se dice la primera vez que volvés a tocar el secadero, hagas lo que hagas: que no desaparezca en silencio.
+      const rot = id === 'use' && r.rotted;
+      if (rot) { msg('Lo que quedó colgado sin secarse se pudrió.'); r.rotted = false; }
+      if (id === 'use' && ready) {
+        // Lo seco pasa a la mochila; lo que no entra queda colgado (seco no se pudre).
+        let n = pocket('seco', ready);
+        if (n) { for (let i = r.slots.length - 1; i >= 0 && n > 0; i--) if (r.slots[i].p >= 1) { r.slots.splice(i, 1); n--; } world.syncRack(r); hands.take('meat'); }
+      } else if (hk && room && id === (ready ? 'alt' : 'use')) { inv[hk]--; r.slots.push({ k: hk, p: 0, a: 0 }); world.syncRack(r); hands.give(hk === 'carne' ? 'meat' : 'fish'); audio.pickup(); }
+      else if (id === 'use' && !rot) msg(r.slots.length ? 'Todavía le falta. Con sol o con un fuego cerca se seca antes.' : 'Colgá carne o pescado crudos para secarlos.');
+      return;
+    }
+    if (r.type === 'cache') { if (id === 'use') openPanel('pack', { store: r }); return; }
     if (r.n < 1) { if (id === 'use') msg(r.type === 'collector' ? 'Está seco. Se llena cuando llueve.' : r.type === 'snare' ? 'Nada todavía. Los animales no se acercan si estás cerca.' : 'Todavía no cayó nada. Volvé más tarde.'); return; }
     if (r.type === 'snare' && id === 'use') { if (surv.add('carne')) { r.n = 0; hands.take('meat'); gotMeat(); } return; }
     if (r.type === 'trap' && id === 'use') { if (surv.add('pescado')) { r.n--; hands.take('fish'); } }
@@ -573,8 +605,10 @@ function doAction(id) {
     if (id === 'use' && inv.palo > 0) { inv.palo--; f.fuel = Math.min(600, f.fuel + 36); f.fake = false; audio.pickup(); hands.give('stick'); }
     if (id === 'alt' && inv.lena > 0 && f.fuel > 0) { inv.lena--; f.fuel = Math.min(600, f.fuel + 125); f.fake = false; audio.pickup(); hands.give('log'); }
     if (id === 'smoke' && f.fuel > 0 && (inv.carne > 0 || inv.pescado > 0)) {
+      // Ahumar gasta fuego: media leña por pieza. Para salvar una pieza apurado; para varias, el secadero no gasta nada.
+      if (f.fuel < 60) { msg('El fuego está muy bajo para ahumar. Echale leña.'); return; }
       const k = inv.carne > 0 ? 'carne' : 'pescado';
-      startBusy('Ahumando…', 9, () => { if (inv[k] < 1) return; inv[k]--; inv.ahumado++; msg('Ahumado. Así no se echa a perder.'); }, RAW[k][1]);
+      startBusy('Ahumando…', 9, () => { if (inv[k] < 1) return; inv[k]--; inv.ahumado++; world.burnFire(f, 60); msg('Ahumado. Así no se echa a perder.'); }, RAW[k][1]);
     }
     if (id === 'ember' && f.fuel > 0 && surv.can === 'vacia') { surv.can = 'brasas'; surv.ember = 620; audio.pickup(); hands.take('can'); msg('Llevás brasas en la lata. Duran unos diez minutos.'); }
     if (id === 'signal' && f.fuel > 0 && inv.hoja >= 4 && !f.signal) { inv.hoja -= 4; f.signal = 80; audio.pickup(); msg('Las hojas verdes hacen un humo espeso que sube derecho.'); }
@@ -728,6 +762,8 @@ function openPanel(name, arg) {
   for (const id of SECTIONS) $(id).hidden = id !== name;
   $('book').hidden = !name; document.body.classList.toggle('reading', !!name);   // con la libreta abierta los avisos van encima de la hoja
   game.panel = name; game.bodyOpen = !!name; game.notesOpen = name === 'notes';
+  // Abrir un canasto usa la hoja de la Mochila: mientras tanto no hay recetas ni comida, solo pasar cosas de un lado al otro.
+  game.storeRig = name === 'pack' && arg && arg.store ? arg.store : null; $('pack-macros').hidden = !!game.storeRig;
   if (name === 'body') drawBody();
   if (name === 'notes') {
     noteTab = (arg && arg.tab) || 'notas';
@@ -735,7 +771,7 @@ function openPanel(name, arg) {
     noteGlitch = stats.sanity < 35 && !(arg && arg.page !== undefined) && Math.random() < 0.6;
     drawNotes();
   }
-  if (name === 'pack') { drawPack(); $('q-book').classList.remove('new'); }
+  if (name === 'pack') { drawPack(); $('q-book').classList.remove('new'); if (game.storeRig) $('pack').scrollTop = 0; }   // el canasto se abre desde arriba, no donde quedó la lista de recetas
   if (name === 'know') { drawKnow(); $('tab-know').classList.remove('alert'); }
   if (name === 'diary') drawDiary();
   if (name) lastTab = name === 'notes' && noteTab === 'mapa' ? 'map' : name;
@@ -1000,6 +1036,16 @@ recipe('Cordel de pasto', 'Herramientas', '3 de yesca', { yesca: 3 }, { req: ['f
 recipe('Lanza con punta de piedra', 'Herramientas', '1 palo, 1 piedra y 1 de cordel, y tener un filo', { palo: 1, piedra: 1, cordel: 1 }, { req: ['cordel', 'piedra', 'filo'], ok: () => surv.tools.filo, hide: () => surv.spearTip && surv.tools.lanza, run: () => {
   surv.tools.lanza = true; surv.spearTip = true; surv.wear.lanza = surv.wearMax.lanza = WEAR.lanzaPunta; surv.useTool('filo', 2); msg('La punta de piedra aguanta más y entra mejor.');
 } });
+// Las dos se arman un paso adelante, en tierra seca (como el colector y el lazo).
+const dryAhead = () => waterDepth(player.pos.x + fwd.x * 1.5, player.pos.z + fwd.z * 1.5) < -0.2;
+recipe('Secadero', 'Campamento', '4 palos y 2 de cordel, en tierra seca', { palo: 4, cordel: 2 }, { req: ['cordel'], ok: dryAhead, run: () => {
+  world.buildRig('rack', player.pos.x + fwd.x * 1.5, player.pos.z + fwd.z * 1.5);
+  openPanel(null); msg('Colgá carne o pescado. Con sol o con un fuego al lado se seca antes.');
+} });
+recipe('Canasto', 'Campamento', '4 palos, 4 hojas y 2 de cordel, en tierra seca', { palo: 4, hoja: 4, cordel: 2 }, { req: ['cordel'], ok: dryAhead, busy: ['Trenzando…', 5], run: () => {
+  world.buildRig('cache', player.pos.x + fwd.x * 1.5, player.pos.z + fwd.z * 1.5);
+  openPanel(null); msg('Lo que guardes acá no pesa en la mochila.');
+} });
 recipe('Afilar el hacha', 'Herramientas', '1 piedra', { piedra: 1 }, { req: ['hacha'], hide: () => !surv.tools.hacha || surv.wear.hacha > WEAR.hacha * 0.5, busy: ['Afilando…', 4], run: () => { surv.wear.hacha = WEAR.hacha; msg('El hacha volvió a cortar.'); } });
 // Tener algo en la mano por primera vez: se anotan las recetas que ya tienen todo lo suyo visto. silent: al cargar una partida de antes, sin avisos.
 function see(k, silent) {
@@ -1022,6 +1068,7 @@ const FRESH = 1500;   // un día entero de juego
 // Lo que da cada una está en NUTRI (survival.js); acá, el nombre y lo que pasa además de alimentarte.
 const FOODS = [
   ['ahumado', 'Ahumado', () => surv.eat('ahumado', false)],
+  ['seco', 'Charqui', () => surv.eat('seco')],
   ['carneC', 'Carne asada', () => surv.eat('carneC', false)],
   ['carne', 'Carne cruda', () => { surv.eat('carne', false); if (Math.random() < 0.6) surv.parasiteIn = 25; msg('Cruda. Mala idea, probablemente.'); }],
   ['pescadoC', 'Pescado asado', () => surv.eat('pescadoC', false)],
@@ -1050,7 +1097,47 @@ function macroWords(k) {
   MACROS.forEach(([, name], i) => { const w = name.toLowerCase(); if (n[i] >= 25) parts.push(MUCH[i]); else if (n[i] >= 10) parts.push(w); else if (n[i] >= 3) parts.push('algo de ' + w); });
   return FOOD_NAME[k] + ': ' + parts.join(', ');
 }
+// Canasto abierto: arriba lo que hay adentro, abajo lo que llevás. Cada renglón tiene dos zonas: tocar el nombre pasa uno, "todo" pasa los que entren.
+// Lo fresco no se guarda: en el canasto se echaría a perder igual y sin que lo veas.
+const STORE_MAX = 20;
+let storeK = '', storeT = 0;
+function drawStore(r) {
+  const box = $('pack-list'), st = r.store;
+  box.textContent = '';
+  const head = (t) => { const h = document.createElement('h3'); h.textContent = t; box.appendChild(h); };
+  const moved = (k) => { audio.grab(SOUND_OF[k] || 'food'); buzz(10); drawStore(r); };
+  const two = (k, n, note, one, all) => {
+    const d = document.createElement('div'), mv = document.createElement('button');
+    d.className = one ? 'rec two' : 'rec two off';
+    mv.className = 'mv'; mv.disabled = !one; mv.innerHTML = `<b>${ITEMS[k].name}</b><span>${note || 'tenés ' + n}</span>`;
+    d.appendChild(mv);
+    if (one) {
+      // Al pasar algo la lista se corre un renglón: un segundo toque seguido en el mismo lugar caería sobre otra cosa. Por un instante solo vale repetir la misma.
+      const tap = (fn) => () => { const now = performance.now(); if (k !== storeK && now - storeT < 400) return; storeK = k; storeT = now; fn(); };
+      const ab = document.createElement('button'); ab.className = 'all'; ab.textContent = 'todo';
+      mv.onclick = tap(one); ab.onclick = tap(all); d.appendChild(ab);
+    }
+    box.appendChild(d);
+  };
+  // Sacar: surv.add respeta el peso de la mochila (y ya suena y avisa "+n").
+  const take = (k, want) => { const n = pocket(k, want); if (!(st[k] -= n)) delete st[k]; drawStore(r); };
+  // Guardar: las que entren hasta los 20 kg.
+  const room = (k) => Math.floor((STORE_MAX + 0.001 - weightOf(st)) / ITEMS[k].w);
+  const put = (k, want) => { const n = Math.min(want, inv[k], room(k)); if (n < 1) return; inv[k] -= n; st[k] = (st[k] || 0) + n; moved(k); };
+  head('Canasto — ' + weightOf(st).toFixed(1) + ' / ' + STORE_MAX + ' kg');
+  let any = false;
+  for (const k in inv) if (st[k] > 0) { any = true; two(k, st[k], '', () => take(k, 1), () => take(k, st[k])); }   // en el orden de la mochila, no en el que se fue guardando
+  if (!any) { const pp = document.createElement('p'); pp.textContent = 'El canasto está vacío.'; box.appendChild(pp); }
+  head('En la mochila — ' + surv.weight().toFixed(1) + ' / ' + surv.maxW() + ' kg');
+  for (const k in inv) {
+    if (inv[k] < 1) continue;
+    if (SPOIL[k]) two(k, inv[k], 'fresco: se echaría a perder');
+    else if (room(k) < 1) two(k, inv[k]);   // lleno: el renglón queda apagado
+    else two(k, inv[k], '', () => put(k, 1), () => put(k, inv[k]));
+  }
+}
 function drawPack() {
+  if (game.storeRig) return drawStore(game.storeRig);
   const box = $('pack-list');
   box.textContent = '';
   const row = (name, detail, ok, run, verb) => {
@@ -1116,7 +1203,7 @@ function saveGame() {
     v: 1, seed: WORLD.seed, diff: game.diffName, time: game.time, dayN: game.dayN, alive: game.alive, pos: [player.pos.x, player.pos.z, player.yaw], battery: game.battery, brand: game.brand, notes: game.notes.length,
     beat: game.beat ? 1 : 0, surv: surv.save(), weather: [weather.kind, weather.left, weather.cloud, weather.rain, weather.wind],
     fires: world.fires.map((f) => [f.x, f.z, f.fuel, f.coal, Math.round(f.burnt)]), shelters: world.shelters.map((sh) => [sh.x, sh.z, sh.yaw, sh.bed ? 1 : 0, sh.wall ? 1 : 0]),
-    rigs: world.rigs.map((r) => [r.type, r.x, r.z, r.n, Math.round(r.t)]), ghost: game.ghostMarks, hints: game.hints, hintLog: game.hintLog, docs: game.docs, radio: game.radio ? 1 : 0, diary: game.diary, fogDay: game.fogDay ? 1 : 0, firstFire: game.firstFire ? 1 : 0,
+    rigs: world.rigs.map((r) => [r.type, r.x, r.z, r.n, Math.round(r.t), r.type === 'rack' ? r.slots.map((s) => [s.k, +s.p.toFixed(2), Math.round(s.a)]) : r.type === 'cache' ? r.store : 0]), ghost: game.ghostMarks, hints: game.hints, hintLog: game.hintLog, docs: game.docs, radio: game.radio ? 1 : 0, diary: game.diary, fogDay: game.fogDay ? 1 : 0, firstFire: game.firstFire ? 1 : 0,
     cairns: world.cairns.map((c) => [c.position.x, c.position.z, c.userData.mine ? 1 : 0]), ni: world.items.length, gone, empty, logs, seen: Array.from(seen).join(''),
   };
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch { /* sin almacenamiento: se juega sin guardar */ }
@@ -1134,7 +1221,7 @@ function loadGame() {
   game.notes = NOTES.slice(0, d.notes);
   for (const [x, z, fuel, coal = 0, burnt = 0] of d.fires) { const f = world.buildFire(x, z); f.fuel = fuel; f.coal = coal; f.burnt = burnt; }
   for (const [x, z, yaw, bed, wall] of d.shelters) { const sh = world.buildShelter(x, z, yaw); if (bed) world.upgradeShelter(sh, 'bed'); if (wall) world.upgradeShelter(sh, 'wall'); }
-  for (const [type, x, z, n, t] of d.rigs || []) world.buildRig(type, x, z, n, t);
+  for (const [type, x, z, n, t, data] of d.rigs || []) world.buildRig(type, x, z, n, t, type === 'rack' && data ? data.map(([k, p, a]) => ({ k, p, a })) : type === 'cache' ? data || {} : null);
   game.ghostMarks = d.ghost || []; game.hints = d.hints || {}; game.hintLog = d.hintLog || []; game.docs = d.docs || []; game.radio = !!d.radio; game.diary = d.diary || []; game.fogDay = !!d.fogDay; game.firstFire = !!d.firstFire;
   // Partidas de antes: lo que ya revisaste te da ahora lo que ese lugar guarda.
   for (const [doc, tool] of [['cabin', 'brujula'], ['truck', 'bolsa'], ['blind', 'hacha'], ['well', 'cantimplora']]) if (game.docs.includes(doc)) surv.tools[tool] = true;
@@ -1554,6 +1641,7 @@ function hints() {
   if (surv.tools.filo && !surv.tools.lanza) hint('filo', 'Con el filo y un palo hacés una lanza para pescar en la laguna.');
   if (target && target.type === 'flora') hint('planta', 'Hay plantas que no conocés. Probá una punta: el gusto dice algo. Lo dulce no hace mal; de las tres amargas, una es veneno. Lo que aprendas queda en la libreta, en Saber.');
   if (surv.wounds.some((w) => w.type === 'rash')) hint('picaduras', 'Las picaduras no lastiman, pero pican y bajan la cordura. Se van solas en un rato. Una hierba machacada las calma antes, pero guardá alguna para las heridas. El humo de un fuego aleja a los mosquitos.');
+  if (inv.carne + inv.pescado >= 2 && surv.known['r:Secadero']) hint('secadero', 'Lo que no vas a comer hoy, colgalo en un secadero: seco no se echa a perder.');
   if (surv.limping) hint('torcedura', 'Te torciste el tobillo. Entablillalo en la libreta, pestaña Cuerpo, con un palo y una hoja. Hasta entonces no podés correr.');
 }
 

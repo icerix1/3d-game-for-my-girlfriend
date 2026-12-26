@@ -161,6 +161,17 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
 - Trampa de peces (4 palos y un filo, parado en el arroyo): junta hasta 2
   pescados sola, uno cada unas 4 horas de juego.
 - Colector de lluvia (2 palos y 4 hojas): junta agua limpia cuando llueve.
+- Secadero (4 palos y 2 de cordel, en tierra seca): se cuelgan hasta cuatro
+  piezas de carne o pescado crudos y quedan hechas charqui, que no se echa a
+  perder. Al sol la carne tarda unas ocho horas de juego y el pescado seis; con
+  un fuego prendido al lado, menos de la mitad. De noche casi no avanza, la
+  lluvia sin un techo cerca lo deshace, y lo que queda demasiado tiempo colgado
+  sin secarse se pudre. De lejos se ve cuántas piezas hay y, cuando están
+  todas secas, se ven oscuras.
+- Canasto (4 palos, 4 hojas y 2 de cordel, en tierra seca): guarda hasta 20 kg
+  que no pesan en la mochila. Al abrirlo (E), la pestaña Mochila pasa a ser la
+  hoja de guardar: tocar un renglón pasa una cosa y "todo" pasa las que entren.
+  Lo fresco no se guarda: se echaría a perder igual.
 
 **Pistas**
 - La primera vez que se da cada situación aparece una pista corta (fogata,
@@ -210,7 +221,10 @@ Jugalo con auriculares: los sonidos están ubicados en el espacio.
   Se cazan con la lanza (K) o con una trampa de lazo (hay que alejarse).
 - Manadas de ciervos, ranas de noche junto al agua, pájaros que se callan
   antes de la tormenta.
-- La carne y el pescado frescos se echan a perder; ahumados (U) no.
+- La carne y el pescado frescos se echan a perder; ahumados (U) no. Ahumar
+  gasta fuego (media leña por pieza) y con el fuego bajo no se puede: sirve
+  para salvar una pieza apurado. El charqui del secadero alimenta lo mismo y
+  no gasta nada, pero lleva horas.
 
 **Más supervivencia**
 - Las noches se enfrían con los días; algunas mañanas hay niebla cerrada.
