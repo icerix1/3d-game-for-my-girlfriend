@@ -53,7 +53,7 @@ function makeDot() {
   return new THREE.CanvasTexture(cv);
 }
 
-export function loadTextures(aniso, atlasScale) {
+export function loadTextures(aniso, atlasScale, pbr) {
   const loader = new THREE.TextureLoader();
   const load = (name, srgb) => {
     const t = loader.load(`assets/${name}.jpg`);
@@ -65,5 +65,8 @@ export function loadTextures(aniso, atlasScale) {
   const pair = (n) => ({ map: load(n + '_d', true), normalMap: load(n + '_n', false) });
   const atlas = loader.load(atlasScale < 1 ? 'assets/atlas_s.webp' : 'assets/atlas.webp');
   atlas.colorSpace = THREE.SRGBColorSpace; atlas.anisotropy = aniso;
-  return { ground: pair('ground'), ground2: load('ground2_d', true), ground3: load('ground3_d', true), birch: makeBirch(), asphalt: makeAsphalt(), bark: pair('bark'), rock: pair('rock'), atlas, dot: makeDot() };
+  // Rocas de Blender: color, relieve y (con materiales completos) oclusión + rugosidad. Sus UV vienen de glTF: sin voltear.
+  const baked = (name, srgb) => { const t = loader.load(`assets/models/${name}.jpg`); t.flipY = false; t.anisotropy = aniso; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
+  const stone = { map: baked('rocks_d', true), normalMap: baked('rocks_n', false), orm: pbr ? baked('rocks_orm', false) : null };
+  return { stone, ground: pair('ground'), ground2: load('ground2_d', true), ground3: load('ground3_d', true), birch: makeBirch(), asphalt: makeAsphalt(), bark: pair('bark'), rock: pair('rock'), atlas, dot: makeDot() };
 }

@@ -8,3 +8,6 @@ LeafSet005, LeafSet016, LeafSet019, LeafSet026, PineNeedles001.
 hands/left.glb y hands/right.glb: modelos de mano genéricos de
 @webxr-input-profiles/assets (https://github.com/immersive-web/webxr-input-profiles),
 licencia MIT (ver hands/LICENSE.md).
+
+models/rocks.glb, rocks_d.jpg, rocks_n.jpg y rocks_orm.jpg: hechos para este juego con Blender
+(tools/blender/rocks.py). Sin material de terceros.

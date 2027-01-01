@@ -5,7 +5,8 @@ import { GameAudio } from './audio.js';
 import { Mind } from './mind.js';
 import { pickQuality, saveQuality } from './quality.js';
 import { loadTextures, ATLAS } from './textures.js';
-import { createFireFX, createPost, createRain, createFireflies, createFootprints } from './fx.js';
+import { createFireFX, createPost, createRain, createFireflies, createFootprints, createEnvLight, createAir } from './fx.js';
+import { loadModels } from './models.js';
 import { U } from './vegetation.js';
 import { Weather } from './weather.js';
 import { Survival, renderBody, bodySummary, ITEMS, NUTRI, MACROS, AILMENTS, WEAR, SPOIL, weightOf } from './survival.js';
@@ -39,6 +40,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(72, 1, 0.08, Q.far);
 camera.rotation.order = 'YXZ';
+camera.layers.enable(1);   // capa del agua (ver createPost)
 scene.add(camera);
 const torch = new THREE.SpotLight(0xfff0d0, 0, 45, 0.5, 0.7, 1.4);
 torch.position.set(0.19, -0.13, -0.58);
@@ -50,24 +52,30 @@ const brandLight = new THREE.PointLight(0xff9a4a, 0, 15, 1.5);
 brandLight.position.set(0.25, 0.12, -0.5);
 camera.add(brandLight);
 
-const tex = loadTextures(Math.min(Q.aniso, renderer.capabilities.getMaxAnisotropy()), Q.atlas);
+const tex = loadTextures(Math.min(Q.aniso, renderer.capabilities.getMaxAnisotropy()), Q.atlas, Q.pbr);
+tex.models = await loadModels();
 const world = createWorld(scene, tex, Q);
 const fireFX = createFireFX(scene, tex.dot, Q.particles);
 const rain = createRain(scene, Q.rain);
 const flies = createFireflies(scene, tex.dot, Q.flies);
 const prints = createFootprints(scene, tex.dot);
 const hands = createHands(camera, Q, tex, ATLAS);
+const air = createAir(scene, tex.dot, tex.atlas, ATLAS.dry, Q.motes, Q.leaves);
 const post = Q.post ? createPost(renderer, scene, camera, Q) : null;
+if (post) post.setWater(world.waterMat, () => world.env.waterNear);
+// Luz del cielo sobre los materiales: se rehace cuando cambia el color del cielo (más seguido en equipos potentes).
+const envLight = Q.pbr ? createEnvLight(renderer, scene, Q.ao ? 2.5 : 10) : null;
+const skyLight = (dt) => { if (envLight) envLight.update(dt, world.env, world.env.ground); };
 if (post) { post.uniforms.uExposure.value = 1.15; $('vignette').hidden = true; }
 
 function resize() {
   renderer.setPixelRatio(pixelRatio);
   renderer.setSize(innerWidth, innerHeight, false);
-  if (post) { post.composer.setPixelRatio(pixelRatio); post.composer.setSize(innerWidth, innerHeight); }
+  if (post) post.setSize(innerWidth, innerHeight, pixelRatio);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   const scale = (innerHeight * pixelRatio) / (2 * Math.tan((camera.fov * Math.PI) / 360));
-  fireFX.setScale(scale); flies.material.uniforms.uScale.value = scale;
+  fireFX.setScale(scale); flies.material.uniforms.uScale.value = scale; air.setScale(scale);
 }
 addEventListener('resize', resize);
 resize();
@@ -205,7 +213,7 @@ for (const [fn, text] of Object.entries({ snap: 'una rama se quiebra', knock: 'g
   const s0 = audio.step.bind(audio); audio.step = (vol, pos, wet) => { if (pos) caption('pasos', pos); return s0(vol, pos, wet); };
 }
 const mind = game.mind = new Mind(game);
-window.__game = game; game.hands = hands; game.debugPrey = prey; game.do = (id) => doAction(id);
+window.__game = game; game.hands = hands; game.pond = WORLD.pond; game.scene = scene; game.debugPrey = prey; game.do = (id) => doAction(id);
 game.step = (n) => { for (let i = 0; i < n && game.running; i++) update(0.05); idleFrames = 0; };   // para pruebas
 
 const { player, stats } = game;
@@ -1404,7 +1412,7 @@ function dreamTick(dt) {
   d.t -= dt; tSec += dt;
   const r = 7 - (4.4 - d.t) * 0.7, cx = d.fx + Math.cos(d.a) * r, cz = d.fz + Math.sin(d.a) * r, fy = heightAt(d.fx, d.fz);
   camera.position.set(cx, heightAt(cx, cz) + 1.45, cz); camera.lookAt(d.fx, fy + 0.7, d.fz);
-  world.update(18.25, dt, camera.position, tSec, weather);   // siempre al caer la tarde, sea la hora que sea
+  world.update(18.25, dt, camera.position, tSec, weather); skyLight(dt);   // siempre al caer la tarde, sea la hora que sea
   fireFX.update(dt, world.env.fire);
   figure.visible = d.t > 0.75;   // un instante antes de despertar, ya no está
   if (d.t > 0) return;
@@ -1536,7 +1544,7 @@ function update(dt) {
   weather.mist = game.fogDay ? 1 : 0;
   weather.burn = game.diff.burn * pace();   // la leña rinde lo mismo por noche aunque la noche dure más
   weather.grow = game.diff.grow;
-  world.update(game.time, dt, player.pos, tSec, weather);
+  world.update(game.time, dt, player.pos, tSec, weather); skyLight(dt);
   const night = 1 - world.day, env = world.env;
   // El plano lejano acompaña a la niebla: lo que ya no se ve tampoco se procesa.
   const far = Math.min(Q.far, env.fogRange * 1.3 + 25);
@@ -1630,6 +1638,7 @@ function update(dt) {
   const fu = flies.material.uniforms;
   fu.uTime.value = tSec; fu.uCam.value.copy(camera.position); fu.uAmount.value = Math.max(0, night - 0.5) * 2 * (1 - Math.min(1, weather.rain * 3));
   flies.visible = fu.uAmount.value > 0.01;
+  air.update(tSec, camera.position, env, world.day, weather.rain, weather.wind);
 
   const scared = Math.max(mad, stats.energy < 10 ? 0.6 : 0, stats.warmth < 25 ? 0.8 : 0);
   hands.update(dt, { torch: game.lightOn, brand: game.brand > 0, spear: !!game.fishing, lit, warm: byFire && !moving && fireNear.dist < 3.2, bob, tremble: scared, moving: moving ? 1 : 0, sprint, yawRate: turn, pitchRate, t: tSec });
@@ -1983,13 +1992,13 @@ function frame(now) {
   requestAnimationFrame(frame);
   const raw = (now - last) / 1000, dt = Math.min(0.05, raw);
   last = now;
-  if (game.dream) { dreamTick(dt); if (post) post.composer.render(); else renderer.render(scene, camera); return; }
+  if (game.dream) { dreamTick(dt); if (post) post.render(); else renderer.render(scene, camera); return; }
   const live = game.running && !game.paused && !game.sleeping && !window.__freeze;
   if (live) { update(dt); if (raw < 0.5) adaptResolution(raw); }
   // En pausa, en el menú o con la pestaña oculta no se vuelve a dibujar: ahorra batería.
   if (document.hidden || (!live && idleFrames++ > 2)) return;
   if (live) idleFrames = 0;
-  if (post) post.composer.render(); else renderer.render(scene, camera);
+  if (post) post.render(); else renderer.render(scene, camera);
 }
 // Partida guardada: se carga antes del menú, que ofrece continuarla o empezar de nuevo.
 if (!params.has('nuevo') && loadGame()) {
@@ -2008,5 +2017,5 @@ showLog();
 player.pos.y = heightAt(player.pos.x, player.pos.z) + EYE;
 camera.position.copy(player.pos);
 camera.rotation.set(0, player.yaw, 0);
-world.update(game.time, 0, player.pos, 0, weather);
+world.update(game.time, 0, player.pos, 0, weather); skyLight(0);
 requestAnimationFrame(frame);

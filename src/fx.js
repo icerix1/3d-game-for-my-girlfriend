@@ -1,19 +1,18 @@
 import * as THREE from 'three';
-import { EffectComposer } from '../vendor/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from '../vendor/addons/postprocessing/RenderPass.js';
-import { ShaderPass } from '../vendor/addons/postprocessing/ShaderPass.js';
+import { FullScreenQuad } from '../vendor/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from '../vendor/addons/postprocessing/UnrealBloomPass.js';
 
 // ---------- Cielo: degradado, sol, luna, estrellas y nubes ----------
-export function createSky(scene, octaves) {
+// vol: pasos del trazado de las nubes con volumen (0 = la capa plana de antes, para equipos lentos).
+export function createSky(scene, octaves, vol = 0) {
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
-    defines: { OCT: octaves },
+    defines: { OCT: octaves, VOL: vol },
     uniforms: {
       uHorizon: { value: new THREE.Color() }, uZenith: { value: new THREE.Color() },
       uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 0.9, 0.7) },
       uMoon: { value: new THREE.Vector3(0, -1, 0) }, uNight: { value: 0 }, uDay: { value: 1 }, uDusk: { value: 0 },
-      uCloud: { value: 0 }, uTime: { value: 0 }, uFlash: { value: 0 },
+      uCloud: { value: 0 }, uTime: { value: 0 }, uFlash: { value: 0 }, uDrift: { value: new THREE.Vector2() },
     },
     vertexShader: `varying vec3 vDir;
       void main() { vDir = position; vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; }`,
@@ -24,6 +23,24 @@ export function createSky(scene, octaves) {
       float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
       float fbm(vec2 p) { float a = 0.5, s = 0.0; for (int i = 0; i < OCT; i++) { s += a * vn(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }
+      #if VOL > 0
+        // Nubes con volumen: una losa de aire entre dos alturas que se recorre a pasos, sumando densidad y luz.
+        uniform vec2 uDrift;
+        float n3(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
+                     mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
+        float cloudD(vec3 p, float cover) {
+          float h = p.y - 1.0;                                            // 0 en la base de la losa, 1 en el tope
+          float shape = smoothstep(0.0, 0.12, h) * smoothstep(1.0, 0.3, h);   // base chata, copa redondeada
+          vec3 q = p * vec3(0.8, 1.25, 0.8) + vec3(uTime * 0.016 + uDrift.x, 0.0, uTime * 0.007 + uDrift.y);
+          // Un ruido grande decide dónde hay nubes y dónde cielo abierto; otro más fino les da los bultos.
+          float d = clamp((n3(q * 0.42 + 5.1) * 0.5 + n3(q) * 0.32 + n3(q * 2.13 + 3.7) * 0.18) * shape - cover, 0.0, 1.0) * 9.0;
+          #if VOL > 10
+            d -= (n3(q * 5.3 + 9.1) * 0.6 + n3(q * 11.7 + 1.3) * 0.3) * (1.0 - smoothstep(0.0, 1.6, d));   // los bordes se deshilachan
+          #endif
+          return clamp(d, 0.0, 1.0);
+        }
+      #endif
       void main() {
         vec3 d = normalize(vDir);
         float h = max(d.y, 0.0);
@@ -37,6 +54,36 @@ export function createSky(scene, octaves) {
         vec3 p = d * 140.0; vec3 ip = floor(p);
         float star = step(0.992, hash(ip)) * smoothstep(0.45, 0.05, length(fract(p) - 0.5));
         col += vec3(star) * uNight * smoothstep(0.05, 0.35, d.y) * (0.5 + 0.5 * hash(ip + 3.0)) * clear;
+        #if VOL > 0
+        if (d.y > 0.012) {
+          float cover = mix(0.47, 0.2, uCloud);
+          float t0 = 1.0 / d.y, t1 = min(2.0 / d.y, t0 + 5.0);
+          float stp = (t1 - t0) / float(VOL);
+          float t = t0 + stp * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));   // arranque corrido por píxel: tapa los escalones
+          vec3 L = uSun.y > -0.08 ? uSun : uMoon;
+          float back = max(dot(d, L), 0.0);
+          // Luz directa (sol o luna), con el borde brillante de mirar a contraluz, y luz del cielo que llega de todos lados.
+          vec3 direct = (uSunCol * uDay * 1.25 + vec3(0.3, 0.38, 0.55) * uNight * 0.2) * (0.8 + 1.2 * pow(back, 6.0)) * (1.0 - 0.72 * uCloud);
+          vec3 amb = mix(uZenith, uHorizon, 0.55) * (1.0 - 0.35 * uCloud) + vec3(0.9, 0.95, 1.0) * uFlash * 0.6;
+          float T = 1.0; vec3 acc = vec3(0.0);
+          for (int i = 0; i < VOL; i++) {
+            vec3 p = d * t;
+            float dn = cloudD(p, cover);
+            if (dn > 0.01) {
+              float sh = exp(-cloudD(p + L * 0.25, cover) * 2.6 - dn * 0.9);   // cuánta nube hay entre este punto y la luz
+              float a = 1.0 - exp(-dn * stp * 5.0);
+              acc += T * a * (amb * (0.42 + 0.5 * (p.y - 1.0)) + direct * sh);
+              T *= 1.0 - a;
+              if (T < 0.03) break;
+            }
+            t += stp;
+          }
+          float al = (1.0 - T) * smoothstep(0.012, 0.11, d.y);
+          vec3 cc = mix(acc / max(1.0 - T, 0.001), uHorizon * 1.05, (1.0 - smoothstep(0.02, 0.3, d.y)) * 0.75);   // lejos se funden con la bruma
+          col = mix(col, cc, al);
+        }
+        col += vec3(0.6, 0.7, 0.9) * uFlash * 0.25;
+        #else
         // Nubes: una capa plana proyectada, más cubierta cuanto peor el clima.
         vec2 cp = d.xz / (d.y + 0.12) * 1.3 + uTime * vec2(0.012, 0.005);
         float cover = mix(0.62, 0.22, uCloud);
@@ -44,6 +91,7 @@ export function createSky(scene, octaves) {
         vec3 lit = mix(uHorizon * 1.25 + uSunCol * 0.25 * uDay, uHorizon * 0.55, uCloud);
         col = mix(col, lit + vec3(0.9, 0.95, 1.0) * uFlash * (0.4 + fbm(cp * 2.0)), c * (0.75 + 0.25 * uCloud));
         col += vec3(0.6, 0.7, 0.9) * uFlash * 0.25;
+        #endif
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -56,12 +104,14 @@ export function createSky(scene, octaves) {
 }
 
 // ---------- Agua (laguna y arroyo comparten material) ----------
-export function createWaterMaterial() {
+// ssr: pasos del rayo de reflejo en pantalla (0 = solo refleja el cielo).
+export function createWaterMaterial(ssr = 0) {
   return new THREE.ShaderMaterial({
-    transparent: true, fog: true,
+    transparent: true, fog: true, defines: { SSR: ssr },
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
       uTime: { value: 0 }, uHorizon: { value: new THREE.Color() }, uZenith: { value: new THREE.Color() },
       uLightDir: { value: new THREE.Vector3(0, 1, 0) }, uLightCol: { value: new THREE.Color() }, uRain: { value: 0 },
+      tScene: { value: null }, tDepth: { value: null }, uProj: { value: new THREE.Matrix4() }, uProjInv: { value: new THREE.Matrix4() }, uInvRes: { value: new THREE.Vector2(1, 1) }, uSSR: { value: 0 },
     }]),
     vertexShader: `varying vec3 vW;
       #include <fog_pars_vertex>
@@ -71,6 +121,10 @@ export function createWaterMaterial() {
     fragmentShader: `varying vec3 vW;
       uniform float uTime, uRain; uniform vec3 uHorizon, uZenith, uLightDir, uLightCol;
       #include <fog_pars_fragment>
+      #if SSR > 0
+        uniform sampler2D tScene, tDepth; uniform mat4 uProj, uProjInv; uniform vec2 uInvRes; uniform float uSSR;
+        float viewZ(vec2 uv) { vec4 q = uProjInv * vec4(uv * 2.0 - 1.0, texture2D(tDepth, uv).r * 2.0 - 1.0, 1.0); return q.z / q.w; }
+      #endif
       void main() {
         vec2 p = vW.xz;
         float a1 = dot(p, vec2(0.83, 0.56)) * 1.1 + uTime * 0.8, a2 = dot(p, vec2(-0.38, 0.92)) * 2.3 - uTime * 1.1;
@@ -85,7 +139,45 @@ export function createWaterMaterial() {
         float spec = pow(max(dot(Rf, uLightDir), 0.0), 220.0);
         vec3 deep = vec3(0.012, 0.03, 0.028) * (0.25 + dot(uHorizon, vec3(0.6)));
         vec3 col = mix(deep, sky, 0.12 + 0.88 * fres) + uLightCol * spec * 0.9;
-        gl_FragColor = vec4(col, mix(0.8, 0.98, fres));
+        float alpha = mix(0.8, 0.98, fres);
+        #if SSR > 0
+        if (uSSR > 0.5) {
+          // La escena sin el agua ya está dibujada en una textura, con su profundidad: de ahí salen el fondo y los reflejos.
+          vec2 suv = gl_FragCoord.xy * uInvRes;
+          vec3 vp = (viewMatrix * vec4(vW, 1.0)).xyz;
+          // Fondo: se ve torcido por las ondas y se apaga con la profundidad del agua.
+          vec2 ruv = suv + n.xz * 1.6 / (1.0 + -vp.z * 0.18);
+          float bz = viewZ(ruv);
+          if (bz > vp.z) { ruv = suv; bz = viewZ(suv); }              // no torcer hacia algo que está delante del agua
+          float th = max(0.0, vp.z - bz);
+          vec3 body = texture2D(tScene, ruv).rgb * exp(-th * vec3(1.5, 0.8, 1.0)) + deep * (1.0 - exp(-th * 1.3));
+          // Reflejo: el rayo rebotado avanza a pasos cada vez más largos hasta tocar algo dibujado.
+          vec3 rd = reflect(normalize(vp), normalize((viewMatrix * vec4(n, 0.0)).xyz));
+          vec3 refl = sky; vec3 q = vp; float stp = 0.3;
+          for (int i = 0; i < SSR; i++) {
+            q += rd * stp;
+            vec4 c = uProj * vec4(q, 1.0);
+            vec2 u = c.xy / c.w * 0.5 + 0.5;
+            if (c.w <= 0.0 || u.x < 0.0 || u.x > 1.0 || u.y < 0.0 || u.y > 1.0) break;
+            float z = viewZ(u);
+            if (z > q.z + 0.04) {
+              if (z < q.z + 1.0 + stp * 2.0) {
+                // Afinar: medio paso atrás y adelante hasta quedar sobre la superficie.
+                float h = stp * 0.5; q -= rd * h;
+                for (int k = 0; k < 4; k++) { c = uProj * vec4(q, 1.0); u = c.xy / c.w * 0.5 + 0.5; h *= 0.5; q += rd * (viewZ(u) > q.z + 0.04 ? -h : h); }
+                c = uProj * vec4(q, 1.0); u = clamp(c.xy / c.w * 0.5 + 0.5, 0.0, 1.0);
+                vec2 e = smoothstep(0.0, 0.1, u) * smoothstep(1.0, 0.9, u);   // cerca del borde de la pantalla se desvanece
+                refl = mix(sky, texture2D(tScene, u).rgb, e.x * e.y);
+              }
+              break;
+            }
+            stp *= 1.2;
+          }
+          col = mix(body, refl, 0.03 + 0.97 * fres) + uLightCol * spec * 0.9;
+          alpha = 1.0;
+        }
+        #endif
+        gl_FragColor = vec4(col, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <fog_fragment>
@@ -271,11 +363,33 @@ export function createFireFX(scene, tex, amount) {
 
 // ---------- Postprocesado: tonos, grano, viñeta, y distorsión por cordura o fiebre ----------
 const FinalShader = {
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uMad: { value: 0 }, uExposure: { value: 1 }, uSick: { value: 0 } },
-  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uProjInv: { value: new THREE.Matrix4() }, uProjScale: { value: new THREE.Vector2(1, 1) },
+    uTime: { value: 0 }, uMad: { value: 0 }, uExposure: { value: 1 }, uSick: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, uMad, uExposure, uSick; varying vec2 vUv;
     vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
     float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    #ifdef AO
+      // Oclusión ambiental: con la profundidad de cada píxel se arma su posición, y se mira cuánto lo tapan los vecinos.
+      uniform sampler2D tDepth; uniform mat4 uProjInv; uniform vec2 uProjScale;
+      vec3 vpos(vec2 uv) { vec4 p = uProjInv * vec4(uv * 2.0 - 1.0, texture2D(tDepth, uv).r * 2.0 - 1.0, 1.0); return p.xyz / p.w; }
+      float occlusion(vec2 uv) {
+        if (texture2D(tDepth, uv).r > 0.99995) return 1.0;               // cielo
+        vec3 P = vpos(uv);
+        float dist = -P.z;
+        if (dist > 42.0) return 1.0;
+        vec3 N = normalize(cross(dFdx(P), dFdy(P)));
+        vec2 rad = min(vec2(0.09), 0.55 * uProjScale / dist);
+        float ang = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2832, occ = 0.0;
+        for (int i = 0; i < AO; i++) {
+          float a = ang + float(i) * 2.4;
+          vec3 v = vpos(uv + vec2(cos(a), sin(a)) * rad * ((float(i) + 0.6) / float(AO))) - P;
+          float l = length(v);
+          occ += max(0.0, dot(N, v) / (l + 0.0001) - 0.16) * smoothstep(1.1, 0.25, l);
+        }
+        return 1.0 - clamp(occ / float(AO) * 2.1, 0.0, 0.8) * smoothstep(42.0, 24.0, dist);
+      }
+    #endif
     void main() {
       vec2 uv = vUv + vec2(sin(vUv.y * 9.0 + uTime * 1.3), cos(vUv.x * 8.0 + uTime * 1.1)) * 0.006 * uSick;
       vec2 c = uv - 0.5; float r2 = dot(c, c);
@@ -284,6 +398,9 @@ const FinalShader = {
         vec3 col = vec3(texture2D(tDiffuse, uv + c * ca).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - c * ca).b);
       #else
         vec3 col = texture2D(tDiffuse, uv).rgb;
+      #endif
+      #ifdef AO
+        col *= occlusion(uv);
       #endif
       col = aces(col * uExposure);
       float l = dot(col, vec3(0.299, 0.587, 0.114));
@@ -298,14 +415,167 @@ const FinalShader = {
     }`,
 };
 
+// La escena se dibuja en una textura (color y profundidad). Con eso: el agua toma reflejos y fondo de lo ya dibujado,
+// el brillo de lo muy claro se desparrama (bloom), y el pase final oscurece rincones y hace el revelado.
 export function createPost(renderer, scene, camera, Q) {
   const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-  const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: Q.msaa });
-  const composer = new EffectComposer(renderer, rt);
-  composer.addPass(new RenderPass(scene, camera));
-  if (Q.bloom) composer.addPass(new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.3, 0.5, 1.0));
-  const final = new ShaderPass(FinalShader);
-  if (Q.bloom) { final.material.defines.CHROMA = 1; }
-  composer.addPass(final);
-  return { composer, uniforms: final.uniforms };
+  const needDepth = Q.ao > 0 || Q.ssr > 0;
+  const depth = needDepth ? new THREE.DepthTexture(size.x, size.y, THREE.UnsignedIntType) : null;
+  const rtA = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: Q.msaa, depthTexture: depth });
+  const rtB = Q.ssr > 0 ? new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType }) : null;
+  const bloom = Q.bloom ? new UnrealBloomPass(new THREE.Vector2(size.x * Q.bloom, size.y * Q.bloom), 0.32, 0.55, 1.0) : null;
+  const final = new THREE.ShaderMaterial({ uniforms: THREE.UniformsUtils.clone(FinalShader.uniforms), vertexShader: FinalShader.vertexShader, fragmentShader: FinalShader.fragmentShader, depthTest: false, depthWrite: false, defines: {} });
+  if (Q.bloom && Q.msaa) final.defines.CHROMA = 1;
+  if (Q.ao > 0) { final.defines.AO = Q.ao; final.uniforms.tDepth.value = depth; }
+  const quad = new FullScreenQuad(final);
+  // Copia de la escena (con su profundidad) sobre la que después se dibuja el agua.
+  const copy = rtB && new FullScreenQuad(new THREE.ShaderMaterial({
+    uniforms: { tColor: { value: rtA.texture }, tDepth: { value: depth } }, depthFunc: THREE.AlwaysDepth,
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: 'uniform sampler2D tColor, tDepth; varying vec2 vUv; void main() { gl_FragColor = texture2D(tColor, vUv); gl_FragDepth = texture2D(tDepth, vUv).r; }',
+  }));
+  let water = null, waterNear = () => false;
+  return {
+    uniforms: final.uniforms,
+    // El agua va en la capa 1: así se puede dibujar aparte, después de todo lo demás.
+    setWater(mat, near) { if (!rtB) return; water = mat; waterNear = near; mat.uniforms.tScene.value = rtA.texture; mat.uniforms.tDepth.value = depth; },
+    setSize(w, h, pr) {
+      const W = Math.max(1, Math.floor(w * pr)), H = Math.max(1, Math.floor(h * pr));
+      if (depth) { depth.image.width = W; depth.image.height = H; depth.needsUpdate = true; }
+      rtA.setSize(W, H); if (rtB) rtB.setSize(W, H);
+      if (bloom) bloom.setSize(W * Q.bloom, H * Q.bloom);
+      if (water) water.uniforms.uInvRes.value.set(1 / W, 1 / H);
+    },
+    render() {
+      const split = !!water && waterNear();
+      if (water) water.uniforms.uSSR.value = split ? 1 : 0;
+      if (needDepth) {
+        final.uniforms.uProjInv.value.copy(camera.projectionMatrixInverse);
+        final.uniforms.uProjScale.value.set(camera.projectionMatrix.elements[0] * 0.5, camera.projectionMatrix.elements[5] * 0.5);
+      }
+      let cur = rtA;
+      if (split) camera.layers.set(0);
+      renderer.setRenderTarget(rtA); renderer.render(scene, camera);
+      if (split) {
+        water.uniforms.uProj.value.copy(camera.projectionMatrix); water.uniforms.uProjInv.value.copy(camera.projectionMatrixInverse);
+        renderer.setRenderTarget(rtB); copy.render(renderer);
+        const sa = renderer.shadowMap.autoUpdate;
+        renderer.autoClear = false; renderer.shadowMap.autoUpdate = false; camera.layers.set(1);
+        renderer.render(scene, camera);
+        renderer.autoClear = true; renderer.shadowMap.autoUpdate = sa; camera.layers.set(0); camera.layers.enable(1);
+        cur = rtB;
+      }
+      if (bloom) bloom.render(renderer, null, cur, 0, false);
+      final.uniforms.tDiffuse.value = cur.texture;
+      renderer.setRenderTarget(null); quad.render(renderer);
+    },
+  };
 }
+
+// ---------- Luz del cielo sobre los materiales (reflejos suaves y relleno) ----------
+// Un cielo chico, solo degradado y resplandor del sol, se convierte en mapa de entorno. Se rehace cuando el color cambia.
+export function createEnvLight(renderer, scene, every) {
+  const pm = new THREE.PMREMGenerator(renderer);
+  const s = new THREE.Scene();
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthTest: false,
+    uniforms: { uHorizon: { value: new THREE.Color() }, uZenith: { value: new THREE.Color() }, uGround: { value: new THREE.Color() }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color() } },
+    vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `varying vec3 vDir; uniform vec3 uHorizon, uZenith, uGround, uSun, uSunCol;
+      void main() { vec3 d = normalize(vDir);
+        vec3 col = d.y > 0.0 ? mix(uHorizon, uZenith, pow(d.y, 0.5)) : mix(uHorizon, uGround, smoothstep(0.0, 0.25, -d.y));
+        col += uSunCol * pow(max(dot(d, uSun), 0.0), 6.0) * 0.5;
+        gl_FragColor = vec4(col, 1.0); }`,
+  });
+  s.add(new THREE.Mesh(new THREE.SphereGeometry(10, 16, 8), mat));
+  const last = new THREE.Color(-1, -1, -1), lastDir = new THREE.Vector3();
+  let rt = null, wait = 0;
+  return {
+    // env: colores del momento (world.env); ground: color del suelo iluminado.
+    update(dt, env, ground) {
+      wait -= dt;
+      const dc = Math.abs(env.horizon.r - last.r) + Math.abs(env.horizon.g - last.g) + Math.abs(env.horizon.b - last.b);
+      if (rt && (wait > 0 || (dc < 0.035 && lastDir.distanceToSquared(env.lightDir) < 0.02))) return;
+      wait = every; last.copy(env.horizon); lastDir.copy(env.lightDir);
+      const u = mat.uniforms;
+      u.uHorizon.value.copy(env.horizon); u.uZenith.value.copy(env.zenith); u.uGround.value.copy(ground);
+      u.uSun.value.copy(env.lightDir); u.uSunCol.value.copy(env.lightCol).multiplyScalar(env.lightPow * 0.3);
+      const next = pm.fromScene(s, 0, 0.1, 50);
+      scene.environment = next.texture;
+      if (rt) rt.dispose();
+      rt = next;
+    },
+  };
+}
+
+// ---------- Aire: polvo y polen que flotan a la luz, y hojas que caen ----------
+// Todo se mueve en el shader (una caja que se repite alrededor de la cámara): no cuesta nada por cuadro en JavaScript.
+export function createAir(scene, dot, atlas, cell, motes, leaves) {
+  const geo = (n, h) => { const a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = Math.random() * 24; a[i * 3 + 1] = Math.random() * h; a[i * 3 + 2] = Math.random() * 24; } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3)); return g; };
+  const shared = { uTime: { value: 0 }, uCam: { value: new THREE.Vector3() }, uScale: { value: 500 }, uWind: { value: 0 } };
+  const dust = new THREE.Points(geo(motes, 7), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { ...shared, uMap: { value: dot }, uCol: { value: new THREE.Color() }, uSun: { value: new THREE.Vector3(0, 1, 0) } },
+    vertexShader: `uniform float uTime, uScale, uWind; uniform vec3 uCam, uSun; varying float vA;
+      void main() {
+        vec3 box = vec3(24.0, 7.0, 24.0);
+        vec3 drift = vec3(sin(uTime * 0.21 + position.z * 1.7) * 0.5 + uTime * (0.05 + uWind * 0.5), sin(uTime * 0.33 + position.x * 2.1) * 0.3 - uTime * 0.02, cos(uTime * 0.18 + position.y * 2.3) * 0.5);
+        vec3 p = mod(position + drift - uCam, box) - box * 0.5;
+        vec4 mv = viewMatrix * vec4(p + uCam, 1.0);
+        // A contraluz brillan más: es lo que hace visible el polvo en un rayo de sol.
+        float back = pow(max(dot(normalize(p), uSun), 0.0), 3.0);
+        vA = (0.25 + 0.75 * back) * (1.0 - smoothstep(8.0, 12.0, length(p))) * smoothstep(0.4, 1.6, -mv.z) * (0.5 + 0.5 * sin(uTime * 0.9 + position.x * 7.0));
+        gl_Position = projectionMatrix * mv; gl_PointSize = clamp(0.022 * uScale / -mv.z, 1.0, 5.0);
+      }`,
+    fragmentShader: `uniform sampler2D uMap; uniform vec3 uCol; varying float vA;
+      void main() { gl_FragColor = vec4(uCol, 1.0) * texture2D(uMap, gl_PointCoord).a * vA;
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  }));
+  const fall = leaves > 0 ? new THREE.Points(geo(leaves, 14), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, fog: false,
+    uniforms: { ...shared, uMap: { value: atlas }, uCell: { value: new THREE.Vector4(...cell) }, uLight: { value: new THREE.Color() }, uAmount: { value: 1 } },
+    vertexShader: `uniform float uTime, uScale, uWind, uAmount; uniform vec3 uCam; varying float vA, vRot;
+      void main() {
+        vec3 box = vec3(24.0, 14.0, 24.0);
+        float id = fract(position.x * 3.71 + position.z * 1.93);
+        float fallT = uTime * (0.55 + id * 0.5);
+        // Caen balanceándose, y el viento las empuja de costado.
+        vec3 drift = vec3(sin(fallT * 1.3 + id * 40.0) * 0.6 + uTime * uWind * 1.6, -fallT, cos(fallT * 1.1 + id * 17.0) * 0.6 + uTime * uWind * 0.6);
+        vec3 p = mod(position + drift - uCam, box) - box * 0.5;
+        vec4 mv = viewMatrix * vec4(p + uCam, 1.0);
+        vRot = fallT * (1.5 + id * 2.0) + id * 6.28;
+        vA = step(id, uAmount) * (1.0 - smoothstep(8.0, 12.0, length(p.xz))) * smoothstep(0.5, 1.5, -mv.z) * smoothstep(7.0, 5.5, p.y);
+        gl_Position = projectionMatrix * mv; gl_PointSize = clamp((0.09 + id * 0.05) * uScale / -mv.z, 0.0, 40.0) * step(0.01, vA);
+      }`,
+    fragmentShader: `uniform sampler2D uMap; uniform vec4 uCell; uniform vec3 uLight; varying float vA, vRot;
+      void main() {
+        vec2 c = gl_PointCoord - 0.5; float s = sin(vRot), k = cos(vRot);
+        c = vec2(c.x * k - c.y * s, c.x * s + c.y * k) * vec2(1.0, 1.0 + 0.8 * abs(sin(vRot * 0.7)));   // gira y se pone de canto
+        if (abs(c.x) > 0.5 || abs(c.y) > 0.5) discard;
+        // Un pedazo chico de la celda de hojas secas: una o dos hojas, no el montón entero.
+        vec4 t = texture2D(uMap, mix(uCell.xy, uCell.zw, vec2(0.36, 0.36) + (c + 0.5) * 0.28));
+        if (t.a < 0.45) discard;
+        gl_FragColor = vec4(t.rgb * uLight, vA);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  })) : null;
+  const tmp = new THREE.Color();
+  dust.frustumCulled = false; scene.add(dust);
+  if (fall) { fall.frustumCulled = false; scene.add(fall); }
+  return {
+    setScale(v) { shared.uScale.value = v; },
+    // day 0..1, rain 0..1, wind 0..1; env: colores y dirección de la luz.
+    update(t, cam, env, day, rain, wind) {
+      shared.uTime.value = t; shared.uCam.value.copy(cam); shared.uWind.value = wind;
+      const du = dust.material.uniforms;
+      dust.visible = day > 0.05 && rain < 0.5;
+      du.uCol.value.copy(env.lightCol).multiplyScalar(0.5 * day * (1 - rain * 2) * Math.min(1, env.lightPow));
+      du.uSun.value.copy(env.lightDir);
+      if (fall) { const fu = fall.material.uniforms; fu.uAmount.value = 0.25 + wind * 0.75; fu.uLight.value.copy(env.lightCol).multiplyScalar(env.lightPow * 0.12).add(tmp.copy(env.horizon).multiplyScalar(0.55)); }
+    },
+  };
+}
+

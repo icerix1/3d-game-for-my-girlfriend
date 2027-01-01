@@ -14,6 +14,9 @@ export function createWorld(scene, tex, Q) {
   const rand = (a, b) => a + rng() * (b - a);
   const S = WORLD.size;
   const shadows = Q.shadow > 0;
+  // Con pbr los materiales tienen rugosidad y reciben la luz del cielo; sin pbr (celulares lentos), el sombreado simple de siempre.
+  const Mat = Q.pbr ? THREE.MeshStandardMaterial : THREE.MeshLambertMaterial;
+  const tune = (m, roughness, metalness = 0) => { if (Q.pbr) { m.roughness = roughness; m.metalness = metalness; } return m; };
   const pondDist = (x, z) => Math.hypot(x - WORLD.pond.x, z - WORLD.pond.z);
   const streamDist = (x, z, max) => { const h = lineDist(STREAM, x, z, max); return h ? h.d : max; };
   const dry = (x, z) => waterDepth(x, z) < -0.25 && streamDist(x, z, 4) >= 4 && pondDist(x, z) > 23;
@@ -99,7 +102,7 @@ export function createWorld(scene, tex, Q) {
   tGeo.computeVertexNormals();
   const wet = { value: 0 };
   const nm = (t) => (Q.normalMaps ? t : null);   // en calidad baja no se usa relieve por píxel
-  const terrainMat = new THREE.MeshLambertMaterial({ map: tex.ground.map, normalMap: nm(tex.ground.normalMap), vertexColors: true });
+  const terrainMat = new Mat({ map: tex.ground.map, normalMap: nm(tex.ground.normalMap), vertexColors: true });
   terrainMat.onBeforeCompile = (sh) => {
     sh.uniforms.uMap2 = { value: tex.ground2 }; sh.uniforms.uMap3 = { value: tex.ground3 }; sh.uniforms.uWet = wet;
     sh.vertexShader = 'attribute vec2 aMix;\nvarying vec2 vMix;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vMix = aMix;');
@@ -109,7 +112,9 @@ export function createWorld(scene, tex, Q) {
        float lm = smoothstep(0.36, 0.6, vMix.y + (d2.r - 0.35) * 0.5);
        vec4 gc = mix(d1 * vec4(0.82, 0.78, 0.72, 1.0), d2 * vec4(0.5, 0.54, 0.38, 1.0), gm);
        diffuseColor *= mix(gc, d3 * vec4(1.15, 1.05, 0.9, 1.0), lm * (1.0 - gm * 0.55));
-       diffuseColor.rgb *= 1.0 - 0.4 * uWet;`);
+       diffuseColor.rgb *= 1.0 - 0.4 * uWet;`)
+      // Mojado, el suelo brilla: más en la tierra pelada que en el pasto.
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(0.96, mix(0.34, 0.7, gm), uWet);');
   };
   // El terreno se parte en bloques: así solo se dibujan los que están a la vista y dentro de la niebla.
   const TC = 7, terrainChunks = [];
@@ -140,9 +145,10 @@ export function createWorld(scene, tex, Q) {
   }
 
   // ---------- Agua: laguna y arroyo ----------
-  const waterMat = createWaterMaterial();
+  const waterMat = createWaterMaterial(Q.post ? Q.ssr : 0);
   const pond = new THREE.Mesh(new THREE.CircleGeometry(WORLD.pond.r, 40).rotateX(-Math.PI / 2), waterMat);
   pond.position.set(WORLD.pond.x, WORLD.waterY, WORLD.pond.z);
+  pond.layers.set(1);   // el agua va en su propia capa: con reflejos se dibuja después del resto
   scene.add(pond);
   {
     const pos = [], idx = [], P = STREAM.pts;
@@ -155,9 +161,11 @@ export function createWorld(scene, tex, Q) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setIndex(idx);
-    scene.add(new THREE.Mesh(g, waterMat));
+    const streamMesh = new THREE.Mesh(g, waterMat);
+    streamMesh.layers.set(1);
+    scene.add(streamMesh);
   }
-  const sky = createSky(scene, Q.cloudOct);
+  const sky = createSky(scene, Q.cloudOct, Q.vol);
 
   // ---------- Rocas y tocones ----------
   const dummy = new THREE.Object3D();
@@ -169,25 +177,43 @@ export function createWorld(scene, tex, Q) {
     rp.setXYZ(i, x * k, y * k * 0.75, z * k);
   }
   rockGeo.computeVertexNormals();
-  const rockMat = new THREE.MeshLambertMaterial({ map: tex.rock.map, normalMap: nm(tex.rock.normalMap) });
-  const ROCKS = 260;
-  const rocks = new THREE.InstancedMesh(rockGeo, rockMat, ROCKS);
+  const rockMat = tune(new Mat({ map: tex.rock.map, normalMap: nm(tex.rock.normalMap) }), 0.9);   // piedra de las construcciones (textura que se repite)
+  // Rocas sueltas: cuatro modelos esculpidos en Blender, con su relieve, color, oclusión y rugosidad horneados en un atlas.
+  // Si los modelos no cargaron, queda la bola deformada de antes.
+  const stoneGeos = tex.models ? tex.models.rocks : [rockGeo];
+  const stoneMat = !tex.models ? rockMat : new Mat({ map: tex.stone.map, normalMap: nm(tex.stone.normalMap), ...(Q.pbr ? { aoMap: tex.stone.orm, roughnessMap: tex.stone.orm, roughness: 1 } : {}) });
+  if (tex.models) {
+    // El atlas alcanza para la forma y las manchas; el grano fino lo pone la textura de piedra de siempre, repetida encima.
+    stoneMat.onBeforeCompile = (sh) => {
+      sh.uniforms.uDetail = { value: tex.rock.map };
+      sh.fragmentShader = 'uniform sampler2D uDetail;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= 0.5 + 1.25 * texture2D(uDetail, vMapUv * 9.0).g;');
+    };
+  }
+  if (tex.models && stoneMat.normalScale) stoneMat.normalScale.set(1, -1);   // relieve horneado con las UV de glTF y sin tangentes: el eje vertical va al revés
+  const stoneBase = stoneGeos.map((g) => (tex.models ? -g.boundingBox.min.y : 0.15));   // cuánto hay que subirla para que apoye
+  const ROCKS = 260, NV = stoneGeos.length, bigRocks = [];
+  const rockSets = stoneGeos.map((g, v) => new THREE.InstancedMesh(g, stoneMat, Math.ceil((ROCKS - v) / NV)));
   for (let i = 0; i < ROCKS; i++) {
     let x = rand(-S / 2, S / 2), z = rand(-S / 2, S / 2);
     if (i < 26) { const p = STREAM.pts[i % STREAM.pts.length]; x = p.x + rand(-4, 4); z = p.z + rand(-4, 4); }   // piedras del arroyo
     const big = i >= 26 && i < 75 && Math.hypot(x, z) > 8 && pondDist(x, z) > 26 && pathDist(x, z, 3) >= 3;
-    const s = big ? rand(1.2, 2.6) : rand(0.2, 0.7);
-    dummy.position.set(x, heightAt(x, z) + s * 0.15, z);
-    dummy.rotation.set(rand(0, 6), rand(0, 6), rand(0, 6));
+    const s = big ? rand(1.2, 2.6) : rand(0.2, 0.7), v = i % NV;
+    const rx = rand(0, 6), ry = rand(0, 6), rz = rand(0, 6);
+    if (tex.models) {
+      // Apoyadas y apenas hundidas, con el musgo para arriba: giran libres solo sobre el eje vertical.
+      dummy.position.set(x, heightAt(x, z) + s * (stoneBase[v] - 0.1), z);
+      dummy.rotation.set((rx - 3) * 0.07, ry, (rz - 3) * 0.07);
+    } else { dummy.position.set(x, heightAt(x, z) + s * 0.15, z); dummy.rotation.set(rx, ry, rz); }
     dummy.scale.set(s, s, s); dummy.updateMatrix();
-    rocks.setMatrixAt(i, dummy.matrix);
-    if (big) addSolid(x, z, s * 0.85);
+    rockSets[v].setMatrixAt((i - v) / NV, dummy.matrix);
+    if (big) { addSolid(x, z, s * 0.85); bigRocks.push({ x, z, s }); }
   }
-  rocks.frustumCulled = false; rocks.castShadow = shadows; rocks.receiveShadow = shadows; rocks.matrixAutoUpdate = false;
-  scene.add(rocks);
+  for (const rocks of rockSets) { rocks.frustumCulled = false; rocks.castShadow = shadows; rocks.receiveShadow = shadows; rocks.matrixAutoUpdate = false; scene.add(rocks); }
+  let stoneN = 0;
+  const stoneGeo = () => stoneGeos[stoneN++ % NV];   // las piedras chicas van rotando de modelo
 
-  const barkMat = new THREE.MeshLambertMaterial({ map: tex.bark.map, normalMap: nm(tex.bark.normalMap) });
-  const woodMat = new THREE.MeshLambertMaterial({ map: tex.bark.map, color: 0xd8c0a0 });
+  const barkMat = new Mat({ map: tex.bark.map, normalMap: nm(tex.bark.normalMap) });
+  const woodMat = new Mat({ map: tex.bark.map, color: 0xd8c0a0 });
   const stumpGeo = new Builder()
     .add(new THREE.CylinderGeometry(0.3, 0.42, 0.55, 9, 1, true).translate(0, 0.27, 0))
     .add(new THREE.CircleGeometry(0.3, 9).rotateX(-Math.PI / 2).translate(0, 0.55, 0)).build();
@@ -301,7 +327,7 @@ export function createWorld(scene, tex, Q) {
     bb.add(berryGeo, new THREE.Matrix4().makeTranslation(Math.cos(a) * Math.cos(e) * 0.7, 0.35 + Math.sin(e) * 0.65, Math.sin(a) * Math.cos(e) * 0.7));
   }
   const berriesGeo = bb.build();
-  const berryMat = [new THREE.MeshLambertMaterial({ color: 0xc0142c, emissive: 0x200004 }), new THREE.MeshLambertMaterial({ color: 0x6a1038, emissive: 0x12000a })];
+  const berryMat = [tune(new Mat({ color: 0xc0142c, emissive: 0x200004 }), 0.35), tune(new Mat({ color: 0x6a1038, emissive: 0x12000a }), 0.35)];
   for (let i = 0; i < 90; i++) {
     const p = spot(i < 5 ? 30 : far, dry, 4); if (!p) continue;
     const toxic = i >= 5 && rng() < 0.35;
@@ -331,8 +357,8 @@ export function createWorld(scene, tex, Q) {
     }
     return { pale: pale.build(), cap: cap.build() };
   });
-  const paleMat = new THREE.MeshLambertMaterial({ color: 0xd8cdb4 });
-  const capMat = [new THREE.MeshLambertMaterial({ color: 0x8a5a32 }), new THREE.MeshLambertMaterial({ color: 0x8c4a2c })];
+  const paleMat = new Mat({ color: 0xd8cdb4 });
+  const capMat = [new Mat({ color: 0x8a5a32 }), new Mat({ color: 0x8c4a2c })];
   for (let i = 0; i < 70; i++) {
     const p = spot(i < 4 ? 28 : far, (x, z) => dry(x, z) && density(x, z) > 0.4); if (!p) continue;
     const toxic = i >= 4 && rng() < 0.4 ? 1 : 0;
@@ -358,13 +384,13 @@ export function createWorld(scene, tex, Q) {
     if (i < 14) { const sp2 = STREAM.pts[(i * 3) % STREAM.pts.length], x = sp2.x + rand(-6, 6), z = sp2.z + rand(-6, 6); if (waterDepth(x, z) < -0.1) p = { x, z }; }
     else p = spot(i < 18 ? 26 : far);
     if (!p) continue;
-    const m = new THREE.Mesh(rockGeo, rockMat);
+    const m = new THREE.Mesh(stoneGeo(), stoneMat);
     m.scale.setScalar(rand(0.09, 0.13)); m.rotation.set(rand(0, 6), rand(0, 6), 0); m.castShadow = shadows;
     addItem('stone', m, p.x, p.z, { lift: 0.05 });
   }
   // Nueces al pie de algunos robles, raíces comestibles y nidos con huevos.
   const nutGeo = (() => { const nb = new Builder(); for (let i = 0; i < 6; i++) nb.add(new THREE.SphereGeometry(0.028, 6, 5), new THREE.Matrix4().makeTranslation(rand(-0.14, 0.14), 0.02, rand(-0.14, 0.14))); return nb.build(); })();
-  const nutMat = new THREE.MeshLambertMaterial({ color: 0x6a4a2c });
+  const nutMat = new Mat({ color: 0x6a4a2c });
   let nuts = 0;
   for (const p of placements) {
     if (p.kind !== 'oak' || p.sapling || nuts >= 38 || rng() > 0.12) continue;
@@ -374,7 +400,7 @@ export function createWorld(scene, tex, Q) {
   }
   const nestGeo = new Builder().add(new THREE.TorusGeometry(0.13, 0.045, 5, 10).rotateX(Math.PI / 2).translate(0, 0.04, 0)).build();
   const eggGeo = new Builder().add(new THREE.SphereGeometry(0.035, 7, 6).scale(1.25, 1, 1).translate(-0.04, 0.07, 0)).add(new THREE.SphereGeometry(0.035, 7, 6).scale(1, 1, 1.25).translate(0.045, 0.07, 0.02)).build();
-  const eggMat = new THREE.MeshLambertMaterial({ color: 0xd8d2c0 });
+  const eggMat = tune(new Mat({ color: 0xd8d2c0 }), 0.45);
   for (let i = 0; i < 18; i++) {
     const p = spot(far); if (!p) continue;
     const g = new THREE.Group();
@@ -388,15 +414,15 @@ export function createWorld(scene, tex, Q) {
 
   // Campamentos abandonados: una mochila, restos de fogata, y a veces una lata
   const canGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.11, 10, 1).rotateZ(Math.PI / 2);
-  const canMat = new THREE.MeshLambertMaterial({ color: 0x9aa0a3 });
+  const canMat = tune(new Mat({ color: 0x9aa0a3 }), 0.42, 0.85);
   const packGeo = new Builder().add(new THREE.BoxGeometry(0.34, 0.44, 0.2).translate(0, 0.22, 0))
     .add(new THREE.BoxGeometry(0.26, 0.16, 0.08).translate(0, 0.14, 0.14)).build();
-  const packMat = new THREE.MeshLambertMaterial({ color: 0x3d4a34 });
-  const ashMat = new THREE.MeshLambertMaterial({ color: 0x1a1512 });
+  const packMat = new Mat({ color: 0x3d4a34 });
+  const ashMat = new Mat({ color: 0x1a1512 });
   const logGeo = new THREE.CylinderGeometry(0.07, 0.085, 0.95, 6).rotateZ(Math.PI / 2);
   const camps = [];
   // Rastros: carpa, soga con ropa, y troncos con rayas talladas (una por día).
-  const clothMat = [0x7a6a4a, 0x5a4038, 0x56604e].map((c) => new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide }));
+  const clothMat = [0x7a6a4a, 0x5a4038, 0x56604e].map((c) => new Mat({ color: c, side: THREE.DoubleSide }));
   const FULL = [0, 0, 1, 1];
   const still = (m) => { m.updateMatrix(); m.matrixAutoUpdate = false; m.traverse((o) => { if (o !== m) { o.updateMatrix(); o.matrixAutoUpdate = false; } if (o.isMesh) o.castShadow = shadows; }); scene.add(m); return m; };
   const tent = (x, z, rot, collapsed) => {
@@ -429,7 +455,7 @@ export function createWorld(scene, tex, Q) {
   const tallyPost = (x, z, n) => {
     const g = new THREE.Group();
     g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 1.7, 8).translate(0, 0.85, 0), barkMat));
-    const mark = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.17), new THREE.MeshLambertMaterial({ map: tallyTex(n), transparent: true, alphaTest: 0.3 }));
+    const mark = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.17), new Mat({ map: tallyTex(n), transparent: true, alphaTest: 0.3 }));
     mark.position.set(0, 1.25, 0.17); g.add(mark);
     g.position.set(x, heightAt(x, z) - 0.05, z); g.rotation.y = Math.atan2(-x, -z) + rand(-0.6, 0.6);
     still(g); addSolid(x, z, 0.22);
@@ -518,7 +544,7 @@ export function createWorld(scene, tex, Q) {
       }
       for (let i = 0; i < 5; i++) stones.add(new THREE.BoxGeometry(rand(0.2, 0.34), rand(0.14, 0.22), rand(0.2, 0.3)), new THREE.Matrix4().makeRotationY(rand(0, 3)).setPosition(-W - 0.9 + rand(-0.5, 0.3), 0.08, 0.5 + rand(-0.5, 0.9)));
 
-      const g = new THREE.Group(), plankMat = new THREE.MeshLambertMaterial({ map: tex.bark.map, color: 0xa89678 });
+      const g = new THREE.Group(), plankMat = new Mat({ map: tex.bark.map, color: 0xa89678 });
       const parts = [new THREE.Mesh(logs.build(), barkMat), new THREE.Mesh(planks.build(), plankMat), new THREE.Mesh(stones.build(), rockMat)];
       for (const m of parts) { m.receiveShadow = shadows; g.add(m); }
       const rot = rand(0, 6.28), cs = Math.cos(rot), sn = Math.sin(rot);
@@ -551,7 +577,7 @@ export function createWorld(scene, tex, Q) {
     }
 
     // Más lugares para explorar. Cada uno guarda algo y un papel que cuenta un pedazo de la historia.
-    const metal = new THREE.MeshLambertMaterial({ color: 0x5a3f30 }), dark = new THREE.MeshLambertMaterial({ color: 0x15171a }), board = new THREE.MeshLambertMaterial({ map: tex.bark.map, color: 0xa89678 });
+    const metal = tune(new Mat({ color: 0x5a3f30 }), 0.72, 0.45), dark = tune(new Mat({ color: 0x15171a }), 0.5), board = new Mat({ map: tex.bark.map, color: 0xa89678 });
     const taken = () => Object.values(places);
     const site = (min = 70) => spot(far, (x, z) => lone(x, z) && taken().every((q) => Math.hypot(x - q.x, z - q.z) > min), 60) || spot(far, (x, z) => dry(x, z) && Math.hypot(x, z) > 60 && taken().every((q) => Math.hypot(x - q.x, z - q.z) > 40), 60);
     const put = (key, parts, p, rot, solids) => {
@@ -610,7 +636,7 @@ export function createWorld(scene, tex, Q) {
         earth.add(new THREE.SphereGeometry(1, 8, 6).scale(0.42, i === 3 ? 0.22 : 0.12, 0.95).translate(x, 0.02, 0.25));
         if (i < 3) for (let k = 0; k < 4; k++) box(st, 0.16, 0.1, 0.14, x + rand(-0.3, 0.3), 0.1, 0.25 + rand(-0.7, 0.7), rand(0, 3));
       }
-      const at = put('graves', [[wd, woodMat], [earth, new THREE.MeshLambertMaterial({ color: 0x3a2c20 })], [st, rockMat]], p, rand(0, 6.28), []);
+      const at = put('graves', [[wd, woodMat], [earth, new Mat({ color: 0x3a2c20 })], [st, rockMat]], p, rand(0, 6.28), []);
       marker('graves', at(2.1, 1.0));
     }
     // Caseta de radio con antena
@@ -651,7 +677,7 @@ export function createWorld(scene, tex, Q) {
       // la mochila vacía, caída, y la hoja bajo una piedra
       box(cl, 0.5, 0.2, 0.62, -0.45, 0.1, -0.55, 0.4); box(cl, 0.34, 0.06, 0.3, -0.2, 0.03, -0.05, 0.9);
       box(pg, 0.2, 0.012, 0.27, 0.35, 0.02, -0.5, 0.3); box(st, 0.14, 0.09, 0.12, 0.38, 0.06, -0.48, 0.7);
-      const at = put('last', [[wd, woodMat], [st, rockMat], [dk, dark], [cl, clothMat[0]], [pg, new THREE.MeshLambertMaterial({ color: 0xcfc6a8 })]], p, p.rot, [[-1.1, -0.6, 0.15], [1.1, -0.6, 0.15]]);
+      const at = put('last', [[wd, woodMat], [st, rockMat], [dk, dark], [cl, clothMat[0]], [pg, new Mat({ color: 0xcfc6a8 })]], p, p.rot, [[-1.1, -0.6, 0.15], [1.1, -0.6, 0.15]]);
       marker('last', at(0.35, -0.3));
     }
   }
@@ -670,7 +696,7 @@ export function createWorld(scene, tex, Q) {
       }
       return null;
     };
-    const lam = (color) => new THREE.MeshLambertMaterial({ color });
+    const lam = (color) => new Mat({ color });
     const ball = (b, r, x, y, z, flat = 1) => b.add(new THREE.SphereGeometry(r, 6, 5), new THREE.Matrix4().makeScale(1, flat, 1).setPosition(x, y, z));
     // Por especie: [hoja (o null), material de la hoja, lo que se junta, su color]. Una sola geometría de cada cosa.
     const parts = SPECIES.map(() => new Builder());
@@ -785,7 +811,7 @@ export function createWorld(scene, tex, Q) {
         row++;
       }
       if (i % 3 === 0) {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1, 0.12).translate(0, 0.5, 0), new THREE.MeshLambertMaterial({ color: 0xb8b6ae }));
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1, 0.12).translate(0, 0.5, 0), new Mat({ color: 0xb8b6ae }));
         const x = a.x + (dz / l) * 3.3, z = a.z - (dx / l) * 3.3;
         post.position.set(x, heightAt(x, z), z); post.updateMatrix(); post.matrixAutoUpdate = false;
         scene.add(post);
@@ -794,7 +820,7 @@ export function createWorld(scene, tex, Q) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(idx); g.computeVertexNormals();
-    const road = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: tex.asphalt }));
+    const road = new THREE.Mesh(g, new Mat({ map: tex.asphalt }));
     road.receiveShadow = shadows; road.matrixAutoUpdate = false;
     scene.add(road);
   }
@@ -829,7 +855,7 @@ export function createWorld(scene, tex, Q) {
     hemiD: col(0xc9d0cf), hemiN: col(0x22335e), gndD: col(0x3a3a2e), gndN: col(0x07090a),
     sunHi: col(0xfff3e2), sunLo: col(0xf2a570), moon: col(0x9db4ff), grey: col(0x7b858b), flash: col(0xdfe8ff),
   };
-  const env = { horizon: new THREE.Color(), zenith: new THREE.Color(), lightDir: new THREE.Vector3(), lightCol: new THREE.Color(), lightPow: 0, fogRange: 100, fire: null };
+  const env = { horizon: new THREE.Color(), zenith: new THREE.Color(), lightDir: new THREE.Vector3(), lightCol: new THREE.Color(), lightPow: 0, fogRange: 100, fire: null, ground: new THREE.Color(), waterNear: false };
   const sunDir = new THREE.Vector3(), snap = new THREE.Vector3(), tmpC = new THREE.Color();
 
   // ---------- Fogatas y refugios ----------
@@ -844,7 +870,7 @@ export function createWorld(scene, tex, Q) {
       g.add(l);
     }
     for (let i = 0; i < 8; i++) {   // anillo de piedras
-      const r = new THREE.Mesh(rockGeo, rockMat);
+      const r = new THREE.Mesh(stoneGeo(), stoneMat);
       r.scale.setScalar(0.11); r.position.set(Math.cos(i * 0.785) * 0.62, 0.05, Math.sin(i * 0.785) * 0.62);
       g.add(r);
     }
@@ -869,9 +895,9 @@ export function createWorld(scene, tex, Q) {
     if (kind === 'stone') {
       for (let i = 0; i < 10; i++) {
         const a = i * 0.6283;
-        b.add(rockGeo, m.compose(v.set(Math.cos(a) * 0.72, i % 2 ? 0.2 : 0.08, Math.sin(a) * 0.72), q.setFromEuler(e.set(i * 1.7, i * 2.3, i * 0.9)), one.setScalar(0.2)));
+        b.add(stoneGeos[i % NV], m.compose(v.set(Math.cos(a) * 0.72, i % 2 ? 0.2 : 0.08, Math.sin(a) * 0.72), q.setFromEuler(e.set(i * 1.7, i * 2.3, i * 0.9)), one.setScalar(0.2)));
       }
-      f.group.add(new THREE.Mesh(b.build(), rockMat));
+      f.group.add(new THREE.Mesh(b.build(), stoneMat));
     } else {
       // Tres varas que se juntan arriba del fuego y seis hojas grandes que caen desde la punta.
       const top = new THREE.Vector3(0, 1.9, 0), up = new THREE.Vector3(0, 1, 0), leaves = new Builder();
@@ -945,8 +971,8 @@ export function createWorld(scene, tex, Q) {
   const rackFrameGeo = rackFrame.add(new THREE.CylinderGeometry(0.02, 0.02, 1.6, 5).rotateZ(Math.PI / 2).translate(0, 1.15, 0)).build();
   const rackGeo = [null];
   for (let k = 1; k <= 4; k++) { const hb = new Builder(); for (let i = 0; i < k; i++) hb.add(new THREE.BoxGeometry(0.05, 0.24, 0.13).translate(-0.5 + i * 0.33, 1.0, 0)); rackGeo.push(hb.build()); }
-  const freshMat = new THREE.MeshLambertMaterial({ color: 0x8a4a40 }), dryMat = new THREE.MeshLambertMaterial({ color: 0x4e3226 });
-  const cacheMat = new THREE.MeshLambertMaterial({ map: tex.bark.map, color: 0xd8c0a0, side: THREE.DoubleSide });
+  const freshMat = new Mat({ color: 0x8a4a40 }), dryMat = new Mat({ color: 0x4e3226 });
+  const cacheMat = new Mat({ map: tex.bark.map, color: 0xd8c0a0, side: THREE.DoubleSide });
   const cacheB = new Builder().add(new THREE.CylinderGeometry(0.34, 0.27, 0.45, 10, 1, true).translate(0, 0.25, 0)).add(new THREE.CircleGeometry(0.27, 10).rotateX(-Math.PI / 2).translate(0, 0.03, 0));
   for (const y of [0.08, 0.25, 0.45]) cacheB.add(new THREE.TorusGeometry(0.31, 0.015, 4, 12).rotateX(Math.PI / 2).translate(0, y, 0));
   const cacheGeo = cacheB.build();
@@ -1006,7 +1032,7 @@ export function createWorld(scene, tex, Q) {
     const g = new THREE.Group();
     let y = 0;
     [0.34, 0.26, 0.19, 0.12].forEach((s, i) => {
-      const r = new THREE.Mesh(rockGeo, rockMat);
+      const r = new THREE.Mesh(stoneGeos[i % NV], stoneMat);
       r.scale.set(s, s * 0.75, s); r.position.y = y + s * 0.4; r.rotation.y = i * 1.3;
       r.castShadow = shadows;
       y += s * 0.85; g.add(r);
@@ -1075,7 +1101,7 @@ export function createWorld(scene, tex, Q) {
   let slowT = 1, ticked = false, shadowT = 1, fireShadowT = 1;   // slowT arranca pasado para que la primera pasada sea enseguida
   const lastDir = new THREE.Vector3(), lastSnap = new THREE.Vector3(1e9, 0, 0);
   const world = {
-    items, fires, shelters, cairns, camps, day: 1, fireLight, buildFire, buildShelter, addCairn, env,
+    items, fires, shelters, cairns, camps, day: 1, fireLight, buildFire, buildShelter, addCairn, env, waterMat, bigRocks,
     sheltered: (p) => nearShelter(p.x, p.z, 1.7),
     shelterAt: (p) => shelters.find((s) => Math.hypot(s.x - p.x, s.z - p.z) < 1.7) || roofs.find((s) => Math.hypot(s.x - p.x, s.z - p.z) < 2.3) || null,
     upgradeShelter, upgradeFire, rigs, buildRig, syncRack, places, counts, stock, isClearing: (x, z) => density(x, z) < 0.4,
@@ -1172,6 +1198,13 @@ export function createWorld(scene, tex, Q) {
       hemi.intensity = (lerp(0.13, 1.2, day) + low * 0.75) * (1 - wx.cloud * 0.35) + wx.flash * 1.5;
       hemi.color.lerpColors(C.hemiN, C.hemiD, day);
       hemi.groundColor.lerpColors(C.gndN, C.gndD, day);
+      // Para la luz del cielo sobre los materiales: el suelo visto desde abajo, y cuánto pesa según la hora y las nubes.
+      env.ground.copy(hemi.groundColor).multiplyScalar(0.6 + 0.5 * day);
+      if (Q.pbr) {
+        scene.environmentIntensity = 0.5;
+        const w = wet.value; stoneMat.roughness = 1 - 0.45 * w; rockMat.roughness = 0.9 - 0.4 * w; barkMat.roughness = 0.95 - 0.3 * w;
+      }
+      env.waterNear = Math.min(pondDist(p.x, p.z) - WORLD.pond.r, streamDist(p.x, p.z, 60)) < Math.min(60, env.fogRange);
       tmpC.copy(C.grey).multiplyScalar(lerp(0.035, 1, day));
       env.horizon.lerpColors(C.horN, C.horD, day).lerp(C.horDusk, dusk * 0.3).lerp(tmpC, wx.cloud * 0.85);
       env.zenith.lerpColors(C.zenN, C.zenD, day).lerp(C.zenDusk, dusk).lerp(tmpC.multiplyScalar(0.8), wx.cloud * 0.85);
@@ -1187,6 +1220,7 @@ export function createWorld(scene, tex, Q) {
       su.uSun.value.copy(sunDir); su.uMoon.value.copy(sunDir).negate();
       su.uSunCol.value.copy(C.sunLo).lerp(C.sunHi, smooth(0, 0.45, elev));
       su.uDusk.value = dusk; su.uNight.value = 1 - day; su.uDay.value = smooth(-0.08, 0.05, elev);
+      if (su.uDrift) su.uDrift.value.set(p.x * 0.0009, p.z * 0.0009);
       su.uCloud.value = wx.cloud; su.uTime.value = t * (1 + wx.wind * 3); su.uFlash.value = wx.flash;
       const wu = waterMat.uniforms;
       wu.uTime.value = t; wu.uHorizon.value.copy(env.horizon); wu.uZenith.value.copy(env.zenith); wu.uRain.value = wx.rain;

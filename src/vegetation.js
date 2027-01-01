@@ -263,8 +263,10 @@ function makeTree(R, Q, kind) {
 }
 
 export function createForest(scene, tex, Q, placements, R, kinds) {
-  const barkMat = new THREE.MeshLambertMaterial({ map: tex.bark.map, normalMap: tex.bark.normalMap });
-  const birchMat = new THREE.MeshLambertMaterial({ map: tex.birch });
+  const Mat = Q.pbr ? THREE.MeshStandardMaterial : THREE.MeshLambertMaterial;   // troncos con rugosidad y luz del cielo donde el equipo da
+  const barkMat = new Mat({ map: tex.bark.map, normalMap: tex.bark.normalMap });
+  const birchMat = new Mat({ map: tex.birch });
+  if (Q.pbr) { barkMat.roughness = 0.95; birchMat.roughness = 0.88; }
   const leafMat = leafMaterial(tex, 0x86967a, 'tree');
   const depthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: tex.atlas, alphaTest: 0.4 });
   const distMat = new THREE.MeshDistanceMaterial({ map: tex.atlas, alphaTest: 0.4 });

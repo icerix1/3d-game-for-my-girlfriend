@@ -333,10 +333,42 @@ el modo automático usa Bajos o Medios según el equipo.
 
 | | Bajos | Medios | Altos |
 |---|---|---|---|
-| Sombras | no | sol y luna | sol, luna y fogata |
-| Postprocesado (tonos, grano, viñeta) | no | sí | sí, con resplandor |
+| Sombras (shadow map) | no | sol y luna | sol, luna, fogata y linterna |
+| Materiales PBR (rugosidad, brillo, luz del cielo) | no | sí | sí |
+| Relieve por píxel (normal map) | no | sí | sí |
+| Nubes | capa plana | con volumen, 12 pasos | con volumen, 22 pasos |
+| Resplandor (bloom) | no | a un cuarto de resolución | a media resolución |
+| Reflejos del agua en pantalla y fondo visible | no | no | sí |
+| Oclusión ambiental | no | no | sí |
+| Postprocesado (tonos, grano, viñeta) | no | sí | sí |
+| Polvo en el aire y hojas que caen | poco | medio | mucho |
 | Pasto y detalle de árboles | poco | medio | mucho |
 | Distancia de visión | 70 m | 95 m | 140 m |
+
+Cómo está hecho cada efecto:
+
+- **Rocas de Blender.** Las rocas sueltas, las piedras que se juntan, las del
+  fogón y las de las marcas son cuatro modelos esculpidos en Blender
+  (`tools/blender/rocks.py`): de una malla densa se saca una liviana de 260
+  triángulos y se hornean el relieve, el color, la oclusión y la rugosidad en
+  un atlas. Se dibujan por instancias. Para rehacerlas: `pip install bpy` y
+  `python3 tools/blender/rocks.py`.
+- **PBR.** En Medios y Altos el suelo, la piedra, la corteza, la madera y el
+  metal usan rugosidad y brillo reales. Con lluvia el suelo, las rocas y los
+  troncos se ven mojados.
+- **Luz del cielo.** El color del cielo de cada hora se convierte en un mapa de
+  entorno que rellena las sombras y da los reflejos suaves. Junto con la luz de
+  cielo y suelo y la oclusión ambiental es una aproximación a la iluminación
+  global; no hay rebotes de luz calculados en tiempo real.
+- **Nubes con volumen.** El cielo recorre a pasos una capa de nubes y suma su
+  densidad y la luz que les llega, con el borde brillante a contraluz. De noche
+  las ilumina la luna y dejan ver las estrellas por los huecos.
+- **Agua.** En Altos la escena se dibuja primero sin el agua; el agua toma de
+  ahí el fondo (torcido por las ondas y más oscuro con la profundidad) y los
+  reflejos de la orilla, trazados en la pantalla. Solo se hace cerca del agua.
+- **Partículas.** Fuego, chispas, humo, vaho, lluvia y luciérnagas, y ahora
+  polvo que brilla a contraluz y hojas secas que caen con el viento. Las del
+  aire se mueven en el shader, sin costo por cuadro en JavaScript.
 
 Otras optimizaciones: el terreno está partido en bloques que no se dibujan
 fuera de la vista o de la niebla; las sombras se recalculan solo cuando te
@@ -364,7 +396,7 @@ un evento (`snap`, `silence`, `follow`, `knock`, `flicker`, `firelie`,
 - `src/terrain.js`: alturas, laguna, arroyo, senderos y claros.
 - `src/world.js`: terreno, rocas, objetos, luces, fogatas, refugios.
 - `src/vegetation.js`: árboles y sotobosque (instanciados, con viento).
-- `src/fx.js`: cielo y nubes, agua, lluvia, luciérnagas, fuego, postprocesado.
+- `src/fx.js`: cielo y nubes, agua y sus reflejos, lluvia, luciérnagas, polvo y hojas, fuego, luz del cielo y postprocesado.
 - `src/weather.js`: clima y relámpagos.
 - `src/survival.js`: necesidades, mochila, heridas, enfermedades, panel del cuerpo.
 - `src/flora.js`: las seis plantas, sus gustos y el papel que le toca a cada una según la semilla.
@@ -373,6 +405,8 @@ un evento (`snap`, `silence`, `follow`, `knock`, `flicker`, `firelie`,
 - `src/prey.js`: conejos y perdices que se pueden cazar.
 - `src/textures.js`: carga de texturas y del atlas de vegetación (fotos de hojas reales).
 - `src/quality.js`: niveles de calidad.
+- `src/models.js`: carga de los modelos hechos en Blender.
+- `tools/blender/`: los scripts de Blender que generan `assets/models/`.
 - `src/audio.js`: sonido grabado y sintetizado, posicional.
 - `src/mind.js`: los eventos de cordura.
 - `vendor/`: Three.js r170 y sus pases de postprocesado (licencia MIT).
