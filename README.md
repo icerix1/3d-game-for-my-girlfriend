@@ -334,9 +334,9 @@ el modo automático usa Bajos o Medios según el equipo.
 | | Bajos | Medios | Altos |
 |---|---|---|---|
 | Sombras (shadow map) | no | sol y luna | sol, luna, fogata y linterna |
-| Materiales PBR (rugosidad, brillo, luz del cielo) | no | sí | sí |
+| Materiales PBR (rugosidad, brillo, luz del cielo) | no | sí, salvo el suelo | sí |
 | Relieve por píxel (normal map) | no | sí | sí |
-| Nubes | capa plana | con volumen, 12 pasos | con volumen, 22 pasos |
+| Nubes con volumen | 16 pasos, cada 1,2 s | 24 pasos, cada 0,5 s | 36 pasos, cada 0,2 s |
 | Resplandor (bloom) | no | a un cuarto de resolución | a media resolución |
 | Reflejos del agua en pantalla y fondo visible | no | no | sí |
 | Oclusión ambiental | no | no | sí |
@@ -360,9 +360,11 @@ Cómo está hecho cada efecto:
   entorno que rellena las sombras y da los reflejos suaves. Junto con la luz de
   cielo y suelo y la oclusión ambiental es una aproximación a la iluminación
   global; no hay rebotes de luz calculados en tiempo real.
-- **Nubes con volumen.** El cielo recorre a pasos una capa de nubes y suma su
-  densidad y la luz que les llega, con el borde brillante a contraluz. De noche
-  las ilumina la luna y dejan ver las estrellas por los huecos.
+- **Nubes con volumen.** Se recorre a pasos una capa de nubes sumando su
+  densidad y la luz que les llega, con el borde brillante a contraluz. No se
+  calcula en cada píxel de la pantalla: se pinta cada tanto en una textura
+  chica que cubre toda la bóveda y el cielo solo la lee, así que cuesta casi
+  nada y alcanza también para Bajos.
 - **Agua.** En Altos la escena se dibuja primero sin el agua; el agua toma de
   ahí el fondo (torcido por las ondas y más oscuro con la profundidad) y los
   reflejos de la orilla, trazados en la pantalla. Solo se hace cerca del agua.
@@ -370,7 +372,10 @@ Cómo está hecho cada efecto:
   polvo que brilla a contraluz y hojas secas que caen con el viento. Las del
   aire se mueven en el shader, sin costo por cuadro en JavaScript.
 
-Otras optimizaciones: el terreno está partido en bloques que no se dibujan
+Otras optimizaciones: las rocas se funden en una malla por zona de 50 m (las
+chicas con un modelo de 84 triángulos) y los árboles van en bloques de 44 m,
+que no se dibujan fuera de la vista ni detrás de la niebla; los objetos chicos
+(palos, piedras, hongos) no se dibujan de lejos; el terreno está partido en bloques que no se dibujan
 fuera de la vista o de la niebla; las sombras se recalculan solo cuando te
 movés de zona o gira el sol; los objetos fijos no recalculan su posición; en
 pausa o con la pestaña oculta el juego no dibuja; y en Bajos no hay relieve

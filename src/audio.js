@@ -374,25 +374,28 @@ export class GameAudio {
     }
     for (const lp of this.loops) lp.loop.tick(now);
 
+    // Los volúmenes cambian despacio: se ajustan diez veces por segundo, no en cada cuadro (cada ajuste queda en la cola del audio).
+    const mix = (this.mixT = (this.mixT || 0) - dt) <= 0;
+    if (mix) this.mixT = 0.1;
     const quiet = now < this.silenceUntil;
     const night = 1 - s.day, dryNight = night * (1 - Math.min(1, s.rain * 2));
     const gust = 0.6 + 0.4 * Math.sin(now * 0.13) * Math.sin(now * 0.31 + 1);
-    this.windGain.gain.setTargetAtTime(quiet ? 0.015 : (0.12 + night * 0.05 + s.wind * 0.3) * gust, now, quiet ? 0.15 : 1.5);
-    this.windFilter.frequency.setTargetAtTime(240 + gust * 260 + s.wind * 300, now, 1);
-    this.insectGain.gain.setTargetAtTime(quiet ? 0 : dryNight * 0.07, now, quiet ? 0.08 : 2);
-    this.rainGain.gain.setTargetAtTime(s.rain * 0.55, now, 1.5);
-    this.rainFilter.frequency.setTargetAtTime(s.roofed ? 1400 : 9000, now, 0.4);
+    if (mix) this.windGain.gain.setTargetAtTime(quiet ? 0.015 : (0.12 + night * 0.05 + s.wind * 0.3) * gust, now, quiet ? 0.15 : 1.5);
+    if (mix) this.windFilter.frequency.setTargetAtTime(240 + gust * 260 + s.wind * 300, now, 1);
+    if (mix) this.insectGain.gain.setTargetAtTime(quiet ? 0 : dryNight * 0.07, now, quiet ? 0.08 : 2);
+    if (mix) this.rainGain.gain.setTargetAtTime(s.rain * 0.55, now, 1.5);
+    if (mix) this.rainFilter.frequency.setTargetAtTime(s.roofed ? 1400 : 9000, now, 0.4);
 
     const mad = Math.max(0, 1 - s.sanity / 50);
-    this.droneGain.gain.setTargetAtTime(mad * 0.5, now, 2);
-    this.ringGain.gain.setTargetAtTime(Math.max(0, 1 - s.sanity / 25) * 0.012, now, 2);
+    if (mix) this.droneGain.gain.setTargetAtTime(mad * 0.5, now, 2);
+    if (mix) this.ringGain.gain.setTargetAtTime(Math.max(0, 1 - s.sanity / 25) * 0.012, now, 2);
     if (s.sanity < 45) {
       this.heartT -= dt;
       if (this.heartT <= 0) { this._heart(0.25 + mad * 0.6); this.heartT = 1.25 - mad * 0.6; }
     }
 
     // Jadeo al quedarse sin aliento
-    if (this.buf.pant) { if (s.exert > 0.05) this.pantLoop.tick(now); this.pantGain.gain.setTargetAtTime(s.exert * 0.8, now, 0.4); }
+    if (this.buf.pant) { if (s.exert > 0.05) this.pantLoop.tick(now); if (mix) this.pantGain.gain.setTargetAtTime(s.exert * 0.8, now, 0.4); }
     else if (s.exert > 0.3 && (this.pantT -= dt) <= 0) {
       this.pantT = 0.75 - s.exert * 0.25;
       this._burst({ dur: 0.3, type: 'bandpass', freq: 900, q: 0.8, gain: 0.12 * s.exert, attack: 0.08 });
@@ -414,14 +417,14 @@ export class GameAudio {
 
     if (s.water) {
       this._place(this.waterPan, s.water.x, s.water.y, s.water.z);
-      this.waterGain.gain.setTargetAtTime(s.water.stream ? 0.4 : 0.2, now, 1);
+      if (mix) this.waterGain.gain.setTargetAtTime(s.water.stream ? 0.4 : 0.2, now, 1);
     }
     if (s.fire) {
       this._place(this.firePan, s.fire.x, s.fire.y + 0.3, s.fire.z);
-      this.fireGain.gain.setTargetAtTime(0.35 * s.fire.k, now, 0.3);
+      if (mix) this.fireGain.gain.setTargetAtTime(0.35 * s.fire.k, now, 0.3);
       if (!this.buf.fire && Math.random() < dt * 7 * s.fire.k) {
         this._burst({ dest: this.firePan, dur: rnd(0.015, 0.04), type: 'highpass', freq: rnd(1500, 4000), gain: rnd(0.3, 1), attack: 0.001 });
       }
-    } else this.fireGain.gain.setTargetAtTime(0, now, 0.2);
+    } else if (mix) this.fireGain.gain.setTargetAtTime(0, now, 0.2);
   }
 }

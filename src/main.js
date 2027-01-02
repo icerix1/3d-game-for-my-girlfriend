@@ -64,8 +64,8 @@ const air = createAir(scene, tex.dot, tex.atlas, ATLAS.dry, Q.motes, Q.leaves);
 const post = Q.post ? createPost(renderer, scene, camera, Q) : null;
 if (post) post.setWater(world.waterMat, () => world.env.waterNear);
 // Luz del cielo sobre los materiales: se rehace cuando cambia el color del cielo (más seguido en equipos potentes).
-const envLight = Q.pbr ? createEnvLight(renderer, scene, Q.ao ? 2.5 : 10) : null;
-const skyLight = (dt) => { if (envLight) envLight.update(dt, world.env, world.env.ground); };
+const envLight = Q.pbr ? createEnvLight(renderer, scene, Q.ao ? 2.5 : 20) : null;
+const skyLight = (dt) => { world.sky.bake(renderer, dt, dt === 0); if (envLight) envLight.update(dt, world.env, world.env.ground); };
 if (post) { post.uniforms.uExposure.value = 1.15; $('vignette').hidden = true; }
 
 function resize() {
@@ -213,7 +213,7 @@ for (const [fn, text] of Object.entries({ snap: 'una rama se quiebra', knock: 'g
   const s0 = audio.step.bind(audio); audio.step = (vol, pos, wet) => { if (pos) caption('pasos', pos); return s0(vol, pos, wet); };
 }
 const mind = game.mind = new Mind(game);
-window.__game = game; game.hands = hands; game.pond = WORLD.pond; game.scene = scene; game.debugPrey = prey; game.do = (id) => doAction(id);
+window.__game = game; game.hands = hands; game.pond = WORLD.pond; game.scene = scene; game.renderer = renderer; game.debugPrey = prey; game.do = (id) => doAction(id);
 game.step = (n) => { for (let i = 0; i < n && game.running; i++) update(0.05); idleFrames = 0; };   // para pruebas
 
 const { player, stats } = game;

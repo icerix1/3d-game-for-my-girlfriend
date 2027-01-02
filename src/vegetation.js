@@ -272,7 +272,8 @@ export function createForest(scene, tex, Q, placements, R, kinds) {
   const distMat = new THREE.MeshDistanceMaterial({ map: tex.atlas, alphaTest: 0.4 });
   const variants = kinds.map((k) => makeTree(R, Q, k));
 
-  const N = 6, size = 400 / N, chunks = [];
+  // Bloques de unos 44 m: con bloques grandes se dibujaban enteros árboles que quedaban a la espalda o tapados por la niebla.
+  const N = 9, size = 400 / N, chunks = [];
   const buckets = new Map();
   for (const p of placements) {
     const cx = Math.min(N - 1, Math.floor((p.x + 200) / size)), cz = Math.min(N - 1, Math.floor((p.z + 200) / size));

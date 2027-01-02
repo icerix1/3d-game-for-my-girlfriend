@@ -3,8 +3,11 @@ import { FullScreenQuad } from '../vendor/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from '../vendor/addons/postprocessing/UnrealBloomPass.js';
 
 // ---------- Cielo: degradado, sol, luna, estrellas y nubes ----------
-// vol: pasos del trazado de las nubes con volumen (0 = la capa plana de antes, para equipos lentos).
-export function createSky(scene, octaves, vol = 0) {
+// vol: pasos del trazado de las nubes con volumen (0 = la capa plana de antes).
+// Las nubes con volumen no se calculan en cada píxel de la pantalla: se pintan cada tanto en una textura que cubre
+// toda la bóveda (res x res), y el cielo solo la lee. Cambian despacio, así que no se nota, y cuesta casi nada.
+export function createSky(scene, octaves, vol = 0, res = 384, every = 0.5) {
+  const cloudRT = vol > 0 ? new THREE.WebGLRenderTarget(res, res, { type: THREE.HalfFloatType, depthBuffer: false }) : null;
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
     defines: { OCT: octaves, VOL: vol },
@@ -12,7 +15,7 @@ export function createSky(scene, octaves, vol = 0) {
       uHorizon: { value: new THREE.Color() }, uZenith: { value: new THREE.Color() },
       uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 0.9, 0.7) },
       uMoon: { value: new THREE.Vector3(0, -1, 0) }, uNight: { value: 0 }, uDay: { value: 1 }, uDusk: { value: 0 },
-      uCloud: { value: 0 }, uTime: { value: 0 }, uFlash: { value: 0 }, uDrift: { value: new THREE.Vector2() },
+      uCloud: { value: 0 }, uTime: { value: 0 }, uFlash: { value: 0 }, uDrift: { value: new THREE.Vector2() }, tClouds: { value: cloudRT ? cloudRT.texture : null },
     },
     vertexShader: `varying vec3 vDir;
       void main() { vDir = position; vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; }`,
@@ -24,22 +27,7 @@ export function createSky(scene, octaves, vol = 0) {
         return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
       float fbm(vec2 p) { float a = 0.5, s = 0.0; for (int i = 0; i < OCT; i++) { s += a * vn(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }
       #if VOL > 0
-        // Nubes con volumen: una losa de aire entre dos alturas que se recorre a pasos, sumando densidad y luz.
-        uniform vec2 uDrift;
-        float n3(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
-                     mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
-        float cloudD(vec3 p, float cover) {
-          float h = p.y - 1.0;                                            // 0 en la base de la losa, 1 en el tope
-          float shape = smoothstep(0.0, 0.12, h) * smoothstep(1.0, 0.3, h);   // base chata, copa redondeada
-          vec3 q = p * vec3(0.8, 1.25, 0.8) + vec3(uTime * 0.016 + uDrift.x, 0.0, uTime * 0.007 + uDrift.y);
-          // Un ruido grande decide dónde hay nubes y dónde cielo abierto; otro más fino les da los bultos.
-          float d = clamp((n3(q * 0.42 + 5.1) * 0.5 + n3(q) * 0.32 + n3(q * 2.13 + 3.7) * 0.18) * shape - cover, 0.0, 1.0) * 9.0;
-          #if VOL > 10
-            d -= (n3(q * 5.3 + 9.1) * 0.6 + n3(q * 11.7 + 1.3) * 0.3) * (1.0 - smoothstep(0.0, 1.6, d));   // los bordes se deshilachan
-          #endif
-          return clamp(d, 0.0, 1.0);
-        }
+        uniform sampler2D tClouds;
       #endif
       void main() {
         vec3 d = normalize(vDir);
@@ -55,33 +43,9 @@ export function createSky(scene, octaves, vol = 0) {
         float star = step(0.992, hash(ip)) * smoothstep(0.45, 0.05, length(fract(p) - 0.5));
         col += vec3(star) * uNight * smoothstep(0.05, 0.35, d.y) * (0.5 + 0.5 * hash(ip + 3.0)) * clear;
         #if VOL > 0
-        if (d.y > 0.012) {
-          float cover = mix(0.47, 0.2, uCloud);
-          float t0 = 1.0 / d.y, t1 = min(2.0 / d.y, t0 + 5.0);
-          float stp = (t1 - t0) / float(VOL);
-          float t = t0 + stp * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));   // arranque corrido por píxel: tapa los escalones
-          vec3 L = uSun.y > -0.08 ? uSun : uMoon;
-          float back = max(dot(d, L), 0.0);
-          // Luz directa (sol o luna), con el borde brillante de mirar a contraluz, y luz del cielo que llega de todos lados.
-          vec3 direct = (uSunCol * uDay * 1.25 + vec3(0.3, 0.38, 0.55) * uNight * 0.2) * (0.8 + 1.2 * pow(back, 6.0)) * (1.0 - 0.72 * uCloud);
-          vec3 amb = mix(uZenith, uHorizon, 0.55) * (1.0 - 0.35 * uCloud) + vec3(0.9, 0.95, 1.0) * uFlash * 0.6;
-          float T = 1.0; vec3 acc = vec3(0.0);
-          for (int i = 0; i < VOL; i++) {
-            vec3 p = d * t;
-            float dn = cloudD(p, cover);
-            if (dn > 0.01) {
-              float sh = exp(-cloudD(p + L * 0.25, cover) * 2.6 - dn * 0.9);   // cuánta nube hay entre este punto y la luz
-              float a = 1.0 - exp(-dn * stp * 5.0);
-              acc += T * a * (amb * (0.42 + 0.5 * (p.y - 1.0)) + direct * sh);
-              T *= 1.0 - a;
-              if (T < 0.03) break;
-            }
-            t += stp;
-          }
-          float al = (1.0 - T) * smoothstep(0.012, 0.11, d.y);
-          vec3 cc = mix(acc / max(1.0 - T, 0.001), uHorizon * 1.05, (1.0 - smoothstep(0.02, 0.3, d.y)) * 0.75);   // lejos se funden con la bruma
-          col = mix(col, cc, al);
-        }
+        // La bóveda está aplanada en la textura: el cenit en el centro, el horizonte en el borde.
+        vec4 cl = texture2D(tClouds, d.xz / (1.0 + max(d.y, 0.0)) * 0.5 + 0.5) * step(0.0, d.y);
+        col = col * (1.0 - cl.a) + cl.rgb + vec3(0.9, 0.95, 1.0) * uFlash * 0.6 * cl.a;
         col += vec3(0.6, 0.7, 0.9) * uFlash * 0.25;
         #else
         // Nubes: una capa plana proyectada, más cubierta cuanto peor el clima.
@@ -97,9 +61,73 @@ export function createSky(scene, octaves, vol = 0) {
         #include <colorspace_fragment>
       }`,
   });
+  const bake = cloudRT && new FullScreenQuad(new THREE.ShaderMaterial({
+    defines: { VOL: vol }, uniforms: mat.uniforms, depthTest: false, depthWrite: false,
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: `varying vec2 vUv;
+      uniform vec3 uHorizon, uZenith, uSun, uSunCol, uMoon; uniform float uNight, uDay, uCloud, uTime;
+      float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+        // Nubes con volumen: una losa de aire entre dos alturas que se recorre a pasos, sumando densidad y luz.
+        uniform vec2 uDrift;
+        float n3(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
+                     mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
+        float cloudD(vec3 p, float cover) {
+          float h = p.y - 1.0;                                            // 0 en la base de la losa, 1 en el tope
+          float shape = smoothstep(0.0, 0.12, h) * smoothstep(1.0, 0.3, h);   // base chata, copa redondeada
+          vec3 q = p * vec3(0.8, 1.25, 0.8) + vec3(uTime * 0.016 + uDrift.x, 0.0, uTime * 0.007 + uDrift.y);
+          // Un ruido grande decide dónde hay nubes y dónde cielo abierto; otro más fino les da los bultos.
+          float d = clamp((n3(q * 0.42 + 5.1) * 0.5 + n3(q) * 0.32 + n3(q * 2.13 + 3.7) * 0.18) * shape - cover, 0.0, 1.0) * 9.0;
+          #if VOL > 10
+            d -= (n3(q * 5.3 + 9.1) * 0.6 + n3(q * 11.7 + 1.3) * 0.3) * (1.0 - smoothstep(0.0, 1.6, d));   // los bordes se deshilachan
+          #endif
+              return clamp(d, 0.0, 1.0);
+        }
+      void main() {
+        gl_FragColor = vec4(0.0);
+        vec2 v = vUv * 2.0 - 1.0; float r2 = dot(v, v);
+        if (r2 > 1.0) return;
+        vec3 d = vec3(2.0 * v.x, 1.0 - r2, 2.0 * v.y) / (1.0 + r2);   // de la textura a la dirección en el cielo
+        if (d.y > 0.012) {
+          float cover = mix(0.47, 0.2, uCloud);
+          float t0 = 1.0 / d.y, t1 = min(2.0 / d.y, t0 + 5.0);
+          float stp = (t1 - t0) / float(VOL);
+          float t = t0 + stp * 0.5;   // sin tramado: en una textura que después se estira, se vería como una grilla de puntos
+          vec3 L = uSun.y > -0.08 ? uSun : uMoon;
+          float back = max(dot(d, L), 0.0);
+          // Luz directa (sol o luna), con el borde brillante de mirar a contraluz, y luz del cielo que llega de todos lados.
+          vec3 direct = (uSunCol * uDay * 1.25 + vec3(0.3, 0.38, 0.55) * uNight * 0.2) * (0.8 + 1.2 * pow(back, 6.0)) * (1.0 - 0.72 * uCloud);
+          vec3 amb = mix(uZenith, uHorizon, 0.55) * (1.0 - 0.35 * uCloud);
+          float T = 1.0; vec3 acc = vec3(0.0);
+          for (int i = 0; i < VOL; i++) {
+            vec3 p = d * t;
+            float dn = cloudD(p, cover);
+            if (dn > 0.01) {
+              float sh = exp(-cloudD(p + L * 0.25, cover) * 2.6 - dn * 0.9);   // cuánta nube hay entre este punto y la luz
+              float a = 1.0 - exp(-dn * stp * 5.0);
+              acc += T * a * (amb * (0.42 + 0.5 * (p.y - 1.0)) + direct * sh);
+              T *= 1.0 - a;
+              if (T < 0.03) break;
+            }
+            t += stp;
+          }
+          float al = (1.0 - T) * smoothstep(0.012, 0.11, d.y);
+          vec3 cc = mix(acc / max(1.0 - T, 0.001), uHorizon * 1.05, (1.0 - smoothstep(0.02, 0.3, d.y)) * 0.75);   // lejos se funden con la bruma
+          gl_FragColor = vec4(cc * al, al);
+        }
+      }`,
+  }));
+  let wait = 0;
   const sky = new THREE.Mesh(new THREE.SphereGeometry(20, 24, 12), mat);
   sky.renderOrder = -10; sky.frustumCulled = false;
   scene.add(sky);
+  // Repinta las nubes si ya pasó el intervalo (o ahora mismo, con force).
+  sky.bake = (renderer, dt, force) => {
+    if (!bake || ((wait -= dt) > 0 && !force)) return;
+    wait = every;
+    const rt = renderer.getRenderTarget();
+    renderer.setRenderTarget(cloudRT); bake.render(renderer); renderer.setRenderTarget(rt);
+  };
   return sky;
 }
 

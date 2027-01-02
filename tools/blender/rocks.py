@@ -11,6 +11,7 @@ from mathutils import Vector, noise
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'assets', 'models')
 SIZE = int(os.environ.get('ROCK_TEX', 1024))
+LOD_TRIS = 84
 TRIS = 260                      # triángulos de la malla liviana: se dibujan cientos a la vez, también en celular
 os.makedirs(OUT, exist_ok=True)
 
@@ -200,10 +201,22 @@ scene.render.image_settings.quality = 88
 for name, img in (('rocks_d', IMG['d']), ('rocks_n', IMG['n']), ('rocks_orm', orm)):
     img.save_render(os.path.join(OUT, name + '.jpg'), scene=scene)
 
+# Una versión todavía más liviana de cada una, con las mismas UV, para las piedras chicas (que son la mayoría).
+lods = []
+for low in list(lows):
+    bpy.ops.object.select_all(action='DESELECT')
+    low.select_set(True); bpy.context.view_layer.objects.active = low
+    bpy.ops.object.duplicate()
+    lod = bpy.context.active_object
+    dec = lod.modifiers.new('dec', 'DECIMATE'); dec.ratio = LOD_TRIS / len(lod.data.polygons)
+    bpy.ops.object.modifier_apply(modifier=dec.name)
+    lod.name = lod.data.name = low.name + '_lod'
+    lods.append(lod)
+
 # Las mallas van solas, sin material: el juego les pone el suyo con estas tres texturas.
 bpy.ops.object.select_all(action='DESELECT')
-for low in lows:
+for low in lows + lods:
     low.data.materials.clear(); low.select_set(True)
 bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, 'rocks.glb'), export_format='GLB', use_selection=True, export_materials='NONE',
                           export_apply=True, export_yup=True, export_normals=True, export_texcoords=True)
-print('listo', [len(l.data.polygons) for l in lows])
+print('listo', [len(l.data.polygons) for l in lows + lods])

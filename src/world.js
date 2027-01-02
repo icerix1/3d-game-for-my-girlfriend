@@ -4,6 +4,7 @@ import { createForest, variantTable, Builder, Scatter, grassGeometry, carpetGeom
 import { ATLAS } from './textures.js';
 import { SPECIES } from './flora.js';
 import { createSky, createWaterMaterial } from './fx.js';
+import { mergeGeometries } from '../vendor/addons/utils/BufferGeometryUtils.js';
 
 export { WORLD, heightAt, waterDepth, lerp };
 // Lo que juntás vuelve a crecer: segundos hasta que reaparece (a ritmo 1). Lo que no está acá (piedras, latas, mochilas) no vuelve.
@@ -102,7 +103,7 @@ export function createWorld(scene, tex, Q) {
   tGeo.computeVertexNormals();
   const wet = { value: 0 };
   const nm = (t) => (Q.normalMaps ? t : null);   // en calidad baja no se usa relieve por píxel
-  const terrainMat = new Mat({ map: tex.ground.map, normalMap: nm(tex.ground.normalMap), vertexColors: true });
+  const terrainMat = new (Q.pbr > 1 ? Mat : THREE.MeshLambertMaterial)({ map: tex.ground.map, normalMap: nm(tex.ground.normalMap), vertexColors: true });
   terrainMat.onBeforeCompile = (sh) => {
     sh.uniforms.uMap2 = { value: tex.ground2 }; sh.uniforms.uMap3 = { value: tex.ground3 }; sh.uniforms.uWet = wet;
     sh.vertexShader = 'attribute vec2 aMix;\nvarying vec2 vMix;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vMix = aMix;');
@@ -165,7 +166,7 @@ export function createWorld(scene, tex, Q) {
     streamMesh.layers.set(1);
     scene.add(streamMesh);
   }
-  const sky = createSky(scene, Q.cloudOct, Q.vol);
+  const sky = createSky(scene, Q.cloudOct, Q.vol, Q.volRes, Q.volEvery);
 
   // ---------- Rocas y tocones ----------
   const dummy = new THREE.Object3D();
@@ -192,7 +193,10 @@ export function createWorld(scene, tex, Q) {
   if (tex.models && stoneMat.normalScale) stoneMat.normalScale.set(1, -1);   // relieve horneado con las UV de glTF y sin tangentes: el eje vertical va al revés
   const stoneBase = stoneGeos.map((g) => (tex.models ? -g.boundingBox.min.y : 0.15));   // cuánto hay que subirla para que apoye
   const ROCKS = 260, NV = stoneGeos.length, bigRocks = [];
-  const rockSets = stoneGeos.map((g, v) => new THREE.InstancedMesh(g, stoneMat, Math.ceil((ROCKS - v) / NV)));
+  // Las rocas no se mueven: en vez de dibujar siempre las 260, se funden en una sola malla por zona de 50 m,
+  // que se descarta si queda fuera de la vista o detrás de la niebla. Las chicas usan el modelo liviano.
+  const stoneLods = tex.models && tex.models.lods ? tex.models.lods : stoneGeos;
+  const RN = 8, rockCells = new Map(), rockChunks = [];
   for (let i = 0; i < ROCKS; i++) {
     let x = rand(-S / 2, S / 2), z = rand(-S / 2, S / 2);
     if (i < 26) { const p = STREAM.pts[i % STREAM.pts.length]; x = p.x + rand(-4, 4); z = p.z + rand(-4, 4); }   // piedras del arroyo
@@ -205,10 +209,19 @@ export function createWorld(scene, tex, Q) {
       dummy.rotation.set((rx - 3) * 0.07, ry, (rz - 3) * 0.07);
     } else { dummy.position.set(x, heightAt(x, z) + s * 0.15, z); dummy.rotation.set(rx, ry, rz); }
     dummy.scale.set(s, s, s); dummy.updateMatrix();
-    rockSets[v].setMatrixAt((i - v) / NV, dummy.matrix);
+    const cx = Math.min(RN - 1, Math.max(0, Math.floor((x + S / 2) / (S / RN)))), cz = Math.min(RN - 1, Math.max(0, Math.floor((z + S / 2) / (S / RN))));
+    const key = cx * RN + cz;
+    if (!rockCells.has(key)) rockCells.set(key, []);
+    rockCells.get(key).push((big ? stoneGeos : stoneLods)[v].clone().applyMatrix4(dummy.matrix));
     if (big) { addSolid(x, z, s * 0.85); bigRocks.push({ x, z, s }); }
   }
-  for (const rocks of rockSets) { rocks.frustumCulled = false; rocks.castShadow = shadows; rocks.receiveShadow = shadows; rocks.matrixAutoUpdate = false; scene.add(rocks); }
+  for (const list of rockCells.values()) {
+    const g = mergeGeometries(list); list.forEach((q) => q.dispose());
+    g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, stoneMat);
+    m.castShadow = shadows; m.receiveShadow = shadows; m.matrixAutoUpdate = false; scene.add(m);
+    rockChunks.push({ m, x: g.boundingSphere.center.x, z: g.boundingSphere.center.z, r: g.boundingSphere.radius });
+  }
   let stoneN = 0;
   const stoneGeo = () => stoneGeos[stoneN++ % NV];   // las piedras chicas van rotando de modelo
 
@@ -1047,11 +1060,13 @@ export function createWorld(scene, tex, Q) {
   const stock = { pond: 6, pondT: 0, stream: 4, streamT: 0, game: 4, gameT: 0 };
   // Lo que pasa solo con el tiempo: rebrote, trampas, secadero y lo que se repone. sec: segundos que pasaron.
   // Despierto se llama unas veces por segundo; dormido (asleep), una vez con toda la noche, sin tocar lo que se ve.
+  const SMALL = new Set(['stone', 'stick', 'mushroom', 'nut', 'can', 'tinder', 'herb', 'root', 'flora', 'nest']);
   function tick(sec, p, wx, asleep) {
     for (const it of items) {
       // Cerca de donde andás todo tarda el doble: hay que salir a buscar más lejos.
       const d = Math.abs(it.x - p.x) + Math.abs(it.z - p.z), k = (d < 40 ? 0.5 : 1) * (wx.grow || 1);
-      if (!asleep && it.alive) it.mesh.visible = d < env.fogRange;
+      // Lo chico (palos, piedras, hongos) de lejos ocupa un par de píxeles: no se dibuja, y son muchas llamadas menos.
+      if (!asleep && it.alive) it.mesh.visible = d < (SMALL.has(it.type) ? Math.min(env.fogRange, Q.view * 0.6) : env.fogRange);
       if (it.full === false) {
         if ((it.regrow -= sec * k) <= 0) {
           it.full = true; (it.part || it.mesh).visible = true;
@@ -1101,7 +1116,7 @@ export function createWorld(scene, tex, Q) {
   let slowT = 1, ticked = false, shadowT = 1, fireShadowT = 1;   // slowT arranca pasado para que la primera pasada sea enseguida
   const lastDir = new THREE.Vector3(), lastSnap = new THREE.Vector3(1e9, 0, 0);
   const world = {
-    items, fires, shelters, cairns, camps, day: 1, fireLight, buildFire, buildShelter, addCairn, env, waterMat, bigRocks,
+    items, fires, shelters, cairns, camps, day: 1, fireLight, buildFire, buildShelter, addCairn, env, waterMat, bigRocks, sky,
     sheltered: (p) => nearShelter(p.x, p.z, 1.7),
     shelterAt: (p) => shelters.find((s) => Math.hypot(s.x - p.x, s.z - p.z) < 1.7) || roofs.find((s) => Math.hypot(s.x - p.x, s.z - p.z) < 2.3) || null,
     upgradeShelter, upgradeFire, rigs, buildRig, syncRack, places, counts, stock, isClearing: (x, z) => density(x, z) < 0.4,
@@ -1229,6 +1244,7 @@ export function createWorld(scene, tex, Q) {
       U.time.value = t; U.player.value.copy(p); U.wind.value = 0.7 + wx.wind * 2.6;
       wet.value += ((wx.rain > 0.1 ? 1 : 0) - wet.value) * Math.min(1, dt * 0.05);
       forest.cull(p.x, p.z, env.fogRange);
+      for (const c of rockChunks) c.m.visible = Math.hypot(c.x - p.x, c.z - p.z) < env.fogRange + c.r;
       grass.update(p.x, p.z); carpet.update(p.x, p.z); ferns.update(p.x, p.z); leafy.update(p.x, p.z); shrubs.update(p.x, p.z);
 
       // Visibilidad y rebrote se revisan unas pocas veces por segundo, no en cada cuadro.
